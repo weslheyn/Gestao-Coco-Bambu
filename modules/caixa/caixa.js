@@ -134,7 +134,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     }
     // ExcelJS aplica estilos reais no arquivo XLSX; SheetJS permanece para importação.
     if(typeof ExcelJS==="undefined")throw new Error("Biblioteca de formatação Excel não carregada. Atualize a página e tente novamente.");
-    const excel=new ExcelJS.Workbook();
+    const excel=new ExcelJS.Workbook();excel.calcProperties.fullCalcOnLoad=true;
     const borda={top:{style:"thin",color:{argb:"FFFF6500"}},left:{style:"thin",color:{argb:"FFFF6500"}},bottom:{style:"thin",color:{argb:"FFFF6500"}},right:{style:"thin",color:{argb:"FFFF6500"}}};
     const corMarrom="FF994600",corLaranja="FFFF6500";
     for(const aba of wb.SheetNames){
@@ -200,11 +200,10 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
         const header=ehEstaff?plan.autoFilter.from.row:5;
         const last=plan.rowCount-1;
         const first=header+1;
-        const row=plan.getRow(header-1);
-        row.getCell(1).value="TOTAL FILTRADO";
-        row.getCell(3).value={formula:"SUBTOTAL(103,A"+first+":A"+last+")",result:last-first+1};
-        row.getCell(8).value={formula:"SUBTOTAL(109,H"+first+":H"+last+")",result:Number(plan.getCell(last+1,8).value||0)};
-        faixa(row,1,8,false);row.font={name:"Calibri",size:11,bold:true};row.getCell(8).numFmt='"R$" #,##0.00';
+        const cell=plan.getCell(last+1,8);
+        const original=Number(cell.value||0);
+        cell.value={formula:"SUBTOTAL(109,H"+first+":H"+last+")",result:original};
+        cell.numFmt='"R$" #,##0.00';
         plan.autoFilter={from:{row:header,column:1},to:{row:last,column:8}};
       }
       if(ehResumo||ehEstaff){plan.pageSetup={paperSize:9,orientation:ehEstaff?"landscape":"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0};}
