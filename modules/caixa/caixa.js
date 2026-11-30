@@ -175,7 +175,9 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           const valor=row.getCell(8);
           if(typeof valor.value==="number")valor.numFmt='"R$" #,##0.00';
         }
-        plan.autoFilter={from:{row:5,column:1},to:{row:5,column:8}};
+        const quantidade=dados.length-6;
+        plan.autoFilter={from:{row:5,column:1},to:{row:5+quantidade,column:8}};
+
         if(ehEstaff){
           const itens=filtrados.filter(x=>x.estaff),grupos=new Map();
           for(const x of itens){const f=x.estaff.caixa_estaff_fechamentos||{},k=f.periodo_inicio+"|"+f.periodo_fim;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x.estaff);}
@@ -193,6 +195,17 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           faixa(plan.getRow(cab+itens.length+1),1,8,false);plan.getRow(cab+itens.length+1).font={bold:true};plan.getCell(cab+itens.length+1,8).numFmt='"R$" #,##0.00';
 
         }
+      }
+      if(!ehResumo){
+        const header=ehEstaff?plan.autoFilter.from.row:5;
+        const last=plan.rowCount-1;
+        const first=header+1;
+        const row=plan.getRow(header-1);
+        row.getCell(1).value="TOTAL FILTRADO";
+        row.getCell(3).value={formula:"SUBTOTAL(103,A"+first+":A"+last+")",result:last-first+1};
+        row.getCell(8).value={formula:"SUBTOTAL(109,H"+first+":H"+last+")",result:Number(plan.getCell(last+1,8).value||0)};
+        faixa(row,1,8,false);row.font={name:"Calibri",size:11,bold:true};row.getCell(8).numFmt='"R$" #,##0.00';
+        plan.autoFilter={from:{row:header,column:1},to:{row:last,column:8}};
       }
       if(ehResumo||ehEstaff){plan.pageSetup={paperSize:9,orientation:ehEstaff?"landscape":"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0};}
     }
