@@ -211,7 +211,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     }
     const buffer=await excel.xlsx.writeBuffer();
     const url=URL.createObjectURL(new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
-    const link=document.createElement("a");link.href=url;link.download="Caixa-Coco-Bambu-"+base+"-"+periodo+".xlsx";document.body.appendChild(link);link.click();link.remove();
+    const link=document.createElement("a");link.href=url;const mesArquivo=v=>new Intl.DateTimeFormat("pt-BR",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(v.slice(0,7)+"-01T12:00:00Z")).replace(/ de /g," ").toUpperCase();const periodoArquivo=ini.slice(0,7)===fim.slice(0,7)?mesArquivo(ini):mesArquivo(ini)+" A "+mesArquivo(fim);link.download="FECHAMENTO - DOBRAS - FOLGAS - FREELANCE - ESTAFF - "+periodoArquivo+".xlsx";document.body.appendChild(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){console.error("Exportação Excel:",e);alert("Não foi possível exportar: "+e.message);}
   finally{if(botao){botao.disabled=false;botao.textContent="⇩  Exportar Excel";}}
