@@ -101,10 +101,9 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     const tituloPeriodo=periodo==="personalizado"?(rangeStart||"")+" a "+(rangeEnd||""):periodo==="mes"?"Mês":periodo==="semana"?"Semana":"Dia";
     const base=selectedDate||od();
     const refDate=new Date(base+"T12:00:00"),isoDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");let ini=base,fim=base;if(periodo==="mes"){ini=base.slice(0,7)+"-01";fim=isoDate(new Date(refDate.getFullYear(),refDate.getMonth()+1,0))}else if(periodo==="semana"){refDate.setDate(refDate.getDate()-(refDate.getDay()+6)%7);ini=isoDate(refDate);refDate.setDate(refDate.getDate()+6);fim=isoDate(refDate)}else if(periodo==="personalizado"){ini=rangeStart||base;fim=rangeEnd||base}const brDate=v=>v.split("-").reverse().join("/");
-    const resumo=[["GESTÃO COCO BAMBU | RELATÓRIO DO CAIXA"],["Período",brDate(ini)+" a "+brDate(fim)],["Data de referência",base.split("-").reverse().join("/")],["Unidade","Coco Bambu Recreio"],["Tipo",tipo||"Todos"],["Status",status||"Todos"],["Colaborador",busca||"Todos"],["Gerado em",new Date().toLocaleString("pt-BR")],[],["CATEGORIA","QUANTIDADE","TOTAL (R$)","% DO TOTAL"]];
+    const resumo=[["GESTÃO COCO BAMBU | RELATÓRIO DO CAIXA"],["Período",brDate(ini)+" a "+brDate(fim)],["Data de referência",base.split("-").reverse().join("/")],["Unidade","Coco Bambu Recreio"],["Tipo",tipo||"Todos"],["Status",status||"Todos"],["Colaborador",busca||"Todos"],["Gerado em",new Date().toLocaleString("pt-BR")],[],["CATEGORIA","QUANTIDADE","TOTAL (R$)"]];
     for(const c of ["freelance","dobra","folga","vale","estaff"]){const itens=filtrados.filter(x=>x.categoria===c);resumo.push([c==="estaff"?"ESTAFF":cat[c],itens.length,itens.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);}
     resumo.push(["TOTAL GERAL",filtrados.length,filtrados.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);
-    const totalResumo=resumo[resumo.length-1][2];for(const linha of resumo.slice(10))linha[3]=totalResumo?linha[2]/totalResumo:0;
     const wsResumo=XLSX.utils.aoa_to_sheet(resumo);wsResumo["!cols"]=[{wch:35},{wch:27},{wch:20}];
     for(let i=11;i<=resumo.length;i++){const cel=wsResumo["C"+i];if(cel)cel.z='"R$" #,##0.00';}
     XLSX.utils.book_append_sheet(wb,wsResumo,"RESUMO");
@@ -155,13 +154,10 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
       const faixa=(row,j1,j2,escura=false,alternada=false)=>{for(let j=j1;j<=j2;j++){const c=row.getCell(j);c.border=borda;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:escura?corMarrom:alternada?"FFFFF1E3":"FFFFFFFF"}};c.font={name:"Calibri",size:11,bold:escura,color:{argb:escura?"FFFFFFFF":"FF111111"}};c.alignment={vertical:"middle",wrapText:true,horizontal:j===1?"left":"right"};}row.height=23;};
       plan.mergeCells(1,1,1,qtd);faixa(plan.getRow(1),1,qtd,true);plan.getCell("A1").alignment={vertical:"middle",horizontal:"left"};
       if(ehResumo){
-        plan.columns=[{width:38},{width:26},{width:22},{width:18}];
+        plan.columns=[{width:38},{width:26},{width:22}];
         plan.views=[{state:"frozen",ySplit:1}];
-        for(let n=2;n<=8;n++){plan.mergeCells(n,2,n,4);faixa(plan.getRow(n),1,4,false,n%2===0);plan.getCell(n,2).alignment={vertical:"middle",horizontal:"left"};}
-        for(let n=10;n<=plan.rowCount;n++){faixa(plan.getRow(n),1,4,n===10||n===plan.rowCount,n%2===0);if(n>10){plan.getCell(n,3).numFmt='"R$" #,##0.00';plan.getCell(n,4).numFmt="0.0%";}}
-        const fimResumo=plan.rowCount;
-        plan.addRow([]);const titulo=plan.addRow(["PARTICIPAÇÃO NOS GASTOS"]);plan.mergeCells(titulo.number,1,titulo.number,4);faixa(titulo,1,4,true);
-        for(let n=11;n<fimResumo;n++){const origem=plan.getRow(n),p=Number(origem.getCell(4).value||0);const linha=plan.addRow([origem.getCell(1).value,"█".repeat(Math.round(p*20)),origem.getCell(3).value,p]);faixa(linha,1,4,false,n%2===0);linha.getCell(2).font={name:"Calibri",size:10,color:{argb:corMarrom}};linha.getCell(2).alignment={horizontal:"left"};linha.getCell(3).numFmt='"R$" #,##0.00';linha.getCell(4).numFmt="0.0%";}
+        for(let n=2;n<=8;n++){plan.mergeCells(n,2,n,3);faixa(plan.getRow(n),1,3,false,false);plan.getCell(n,2).alignment={vertical:"middle",horizontal:"left"};}
+        for(let n=10;n<=plan.rowCount;n++){faixa(plan.getRow(n),1,3,n===10,false);if(n>10){plan.getCell(n,3).numFmt='"R$" #,##0.00';if(n===plan.rowCount)plan.getRow(n).font={bold:true};}}
       }else{
         const cab=plan.getRow(5);cab.height=25;
         for(let j=1;j<=8;j++){
@@ -189,19 +185,13 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           const all=itens.map(x=>x.estaff);linhas.push([periodo==="mes"?"TOTAL MENSAL":"TOTAL DO PERÍODO","",all.length,new Set(all.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(all,"diaria"),soma(all,"taxa"),soma(all,"bruto"),""]);linhas.push([]);
           plan.spliceRows(4,0,...linhas);
           const total=4+linhas.length-2,cab=5+linhas.length;
-          plan.mergeCells(4,1,4,8);plan.mergeCells(5,1,5,8);faixa(plan.getRow(4),1,8,true);faixa(plan.getRow(5),1,8);
-          for(let n=6;n<=total;n++){faixa(plan.getRow(n),1,8,n===6||n===total,n%2===0);if(n>6)for(let j=5;j<=7;j++)plan.getCell(n,j).numFmt='"R$" #,##0.00';}
+          plan.mergeCells(4,1,4,8);plan.mergeCells(5,1,5,8);faixa(plan.getRow(4),1,8,false);plan.getCell("A4").font={bold:true};plan.getCell("A4").alignment={horizontal:"left"};faixa(plan.getRow(5),1,8);plan.getCell("A5").alignment={horizontal:"left"};
+          for(let n=6;n<=total;n++){faixa(plan.getRow(n),1,8,n===6,false);if(n===total)plan.getRow(n).font={bold:true};if(n>6)for(let j=5;j<=7;j++)plan.getCell(n,j).numFmt='"R$" #,##0.00';}
           plan.getColumn(1).width=23;plan.getColumn(5).width=Math.max(24,plan.getColumn(5).width);plan.getColumn(7).width=19;
           plan.autoFilter={from:{row:cab,column:1},to:{row:cab+itens.length,column:8}};plan.views=[{state:"frozen",ySplit:1}];
-          for(let n=7;n<total;n++){const c=plan.getCell(n,8),p=c.value==="Pago";c.fill={type:"pattern",pattern:"solid",fgColor:{argb:p?"FFE2F0D9":"FFFFEBC9"}};c.font={bold:true,color:{argb:p?"FF176B35":"FF805500"}};}
           for(let n=cab+1;n<=cab+itens.length;n++){for(const j of [1,2,4])plan.getCell(n,j).alignment={vertical:"middle",horizontal:"center"};const c=plan.getCell(n,4),v=String(c.value??"");if(/^[1-9][0-9]{0,14}$/.test(v)){c.value=Number(v);c.numFmt="0";}}
-          faixa(plan.getRow(cab+itens.length+1),1,8,true);plan.getCell(cab+itens.length+1,8).numFmt='"R$" #,##0.00';
-          plan.addRow([]);let t=plan.addRow(["CONTROLE DE PAGAMENTOS"]);plan.mergeCells(t.number,1,t.number,8);faixa(t,1,8,true);
-          for(const [nome,g] of [["Pago",all.filter(x=>x.caixa_estaff_fechamentos?.status==="pago")],["Pendente",all.filter(x=>x.caixa_estaff_fechamentos?.status!=="pago")],["TOTAL",all]]){const row=plan.addRow([nome,"",g.length,"",soma(g,"diaria"),soma(g,"taxa"),soma(g,"bruto"),""]);faixa(row,1,8,nome==="TOTAL");for(let j=5;j<=7;j++)row.getCell(j).numFmt='"R$" #,##0.00';}
-          plan.addRow([]);t=plan.addRow(["GASTOS POR FUNÇÃO"]);plan.mergeCells(t.number,1,t.number,8);faixa(t,1,8,true);faixa(plan.addRow(["Função","","Diárias","Profissionais","Valor das diárias","Taxas","Total bruto",""]),1,8,true);
-          const fun=new Map();for(const x of all){const k=String(x.funcao||"Não informada").trim().toLocaleLowerCase("pt-BR");if(!fun.has(k))fun.set(k,[]);fun.get(k).push(x);}
-          for(const [k,g] of [...fun].sort((a,b)=>soma(b[1],"bruto")-soma(a[1],"bruto"))){const row=plan.addRow([g[0].funcao||"Não informada","",g.length,new Set(g.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(g,"diaria"),soma(g,"taxa"),soma(g,"bruto"),""]);plan.mergeCells(row.number,1,row.number,2);faixa(row,1,8,false,row.number%2===0);for(let j=5;j<=7;j++)row.getCell(j).numFmt='"R$" #,##0.00';}
-          const ft=plan.addRow(["TOTAL","",all.length,"",soma(all,"diaria"),soma(all,"taxa"),soma(all,"bruto"),""]);faixa(ft,1,8,true);for(let j=5;j<=7;j++)ft.getCell(j).numFmt='"R$" #,##0.00';
+          faixa(plan.getRow(cab+itens.length+1),1,8,false);plan.getRow(cab+itens.length+1).font={bold:true};plan.getCell(cab+itens.length+1,8).numFmt='"R$" #,##0.00';
+
         }
       }
       if(ehResumo||ehEstaff){plan.pageSetup={paperSize:9,orientation:ehEstaff?"landscape":"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0};}
