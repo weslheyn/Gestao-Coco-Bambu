@@ -101,11 +101,11 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     const tituloPeriodo=periodo==="personalizado"?(rangeStart||"")+" a "+(rangeEnd||""):periodo==="mes"?"Mês":periodo==="semana"?"Semana":"Dia";
     const base=selectedDate||od();
     const refDate=new Date(base+"T12:00:00"),isoDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");let ini=base,fim=base;if(periodo==="mes"){ini=base.slice(0,7)+"-01";fim=isoDate(new Date(refDate.getFullYear(),refDate.getMonth()+1,0))}else if(periodo==="semana"){refDate.setDate(refDate.getDate()-(refDate.getDay()+6)%7);ini=isoDate(refDate);refDate.setDate(refDate.getDate()+6);fim=isoDate(refDate)}else if(periodo==="personalizado"){ini=rangeStart||base;fim=rangeEnd||base}const brDate=v=>v.split("-").reverse().join("/");
-    const resumo=[["GESTÃO COCO BAMBU | RELATÓRIO DO CAIXA"],["Período",brDate(ini)+" a "+brDate(fim)],["Data de referência",base.split("-").reverse().join("/")],["Unidade","Coco Bambu Recreio"],["Tipo",tipo||"Todos"],["Status",status||"Todos"],["Colaborador",busca||"Todos"],["Gerado em",new Date().toLocaleString("pt-BR")],[],["CATEGORIA","QUANTIDADE","TOTAL (R$)"]];
-    for(const c of ["freelance","dobra","folga","vale","estaff"]){const itens=filtrados.filter(x=>x.categoria===c);resumo.push([c==="estaff"?"ESTAFF":cat[c],itens.length,itens.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);}
+    const resumo=[["GESTÃO COCO BAMBU | RELATÓRIO DO CAIXA"],["Unidade","Coco Bambu Recreio"],["Período",brDate(ini)+" a "+brDate(fim)],["Gerado em",new Date().toLocaleString("pt-BR")],...(tipo?[["Tipo",tipo]]:[]),...(status?[["Status",status]]:[]),...(busca?[["Colaborador",busca]]:[]),[],["CATEGORIA","QUANTIDADE","TOTAL (R$)"]];
+    for(const c of ["freelance","dobra","folga","vale","estaff"]){const itens=filtrados.filter(x=>x.categoria===c);resumo.push([{freelance:"Freelances",dobra:"Dobras",folga:"Compra de Folgas",vale:"Vales",estaff:"ESTAFF"}[c],itens.length,itens.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);}
     resumo.push(["TOTAL GERAL",filtrados.length,filtrados.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);
     const wsResumo=XLSX.utils.aoa_to_sheet(resumo);wsResumo["!cols"]=[{wch:35},{wch:27},{wch:20}];
-    for(let i=11;i<=resumo.length;i++){const cel=wsResumo["C"+i];if(cel)cel.z='"R$" #,##0.00';}
+    for(let i=resumo.findIndex(l=>l[0]==="CATEGORIA")+2;i<=resumo.length;i++){const cel=wsResumo["C"+i];if(cel)cel.z='"R$" #,##0.00';}
     XLSX.utils.book_append_sheet(wb,wsResumo,"RESUMO");
     const colunas=["Data operacional","Data documento","Categoria","Recibo","Colaborador","Função","Motivo","Valor (R$)"];
     const dataBR=v=>{
@@ -155,9 +155,10 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
       plan.mergeCells(1,1,1,qtd);faixa(plan.getRow(1),1,qtd,true);plan.getCell("A1").alignment={vertical:"middle",horizontal:"left"};
       if(ehResumo){
         plan.columns=[{width:38},{width:26},{width:22}];
-        plan.views=[{state:"frozen",ySplit:1}];
-        for(let n=2;n<=8;n++){plan.mergeCells(n,2,n,3);faixa(plan.getRow(n),1,3,false,false);plan.getCell(n,2).alignment={vertical:"middle",horizontal:"left"};}
-        for(let n=10;n<=plan.rowCount;n++){faixa(plan.getRow(n),1,3,n===10,false);if(n>10){plan.getCell(n,3).numFmt='"R$" #,##0.00';if(n===plan.rowCount)plan.getRow(n).font={bold:true};}}
+        plan.views=[{state:"frozen",ySplit:1,showGridLines:false}];
+        const resumoCab=dados.findIndex(l=>l[0]==="CATEGORIA")+1;
+        for(let n=2;n<resumoCab-1;n++){plan.mergeCells(n,2,n,3);faixa(plan.getRow(n),1,3,false,false);plan.getCell(n,2).alignment={vertical:"middle",horizontal:"left"};plan.getRow(n).height=19;}
+        for(let n=resumoCab;n<=plan.rowCount;n++){faixa(plan.getRow(n),1,3,n===resumoCab,false);plan.getRow(n).height=19;plan.getCell(n,2).alignment={vertical:"middle",horizontal:"center"};if(n>resumoCab){plan.getCell(n,3).numFmt='"R$" #,##0.00';if(n===plan.rowCount)plan.getRow(n).font={bold:true};}}
       }else{
         const cab=plan.getRow(5);cab.height=25;
         for(let j=1;j<=8;j++){
@@ -182,13 +183,13 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           const itens=filtrados.filter(x=>x.estaff),grupos=new Map();
           for(const x of itens){const f=x.estaff.caixa_estaff_fechamentos||{},k=f.periodo_inicio+"|"+f.periodo_fim;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x.estaff);}
           const soma=(a,k)=>a.reduce((n,x)=>n+Number(x[k]||0),0);
-          const linhas=[["RESUMO DE GASTOS POR SEMANA"],["Valores das diárias realizadas no período filtrado"],["Início","Fim","Diárias","Profissionais","Valor das diárias","Taxas","Total bruto","Status"]];
+          const linhas=[["RESUMO DE GASTOS POR SEMANA"],["Início","Fim","Diárias","Profissionais","Valor das diárias","Taxas","Total bruto","Status"]];
           for(const [k,g] of [...grupos].sort((a,b)=>a[0].localeCompare(b[0]))){const [ini,fim]=k.split("|");linhas.push([dataBR(ini),dataBR(fim),g.length,new Set(g.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(g,"diaria"),soma(g,"taxa"),soma(g,"bruto"),g.every(x=>x.caixa_estaff_fechamentos?.status==="pago")?"Pago":g.some(x=>x.caixa_estaff_fechamentos?.status==="pago")?"Parcial":"Pendente"]);}
           const all=itens.map(x=>x.estaff);linhas.push([periodo==="mes"?"TOTAL MENSAL":"TOTAL DO PERÍODO","",all.length,new Set(all.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(all,"diaria"),soma(all,"taxa"),soma(all,"bruto"),""]);linhas.push([]);
           plan.spliceRows(4,0,...linhas);
           const total=4+linhas.length-2,cab=5+linhas.length;
-          plan.mergeCells(4,1,4,8);plan.mergeCells(5,1,5,8);faixa(plan.getRow(4),1,8,false);plan.getCell("A4").font={bold:true};plan.getCell("A4").alignment={horizontal:"left"};faixa(plan.getRow(5),1,8);plan.getCell("A5").alignment={horizontal:"left"};
-          for(let n=6;n<=total;n++){faixa(plan.getRow(n),1,8,n===6,false);if(n===total)plan.getRow(n).font={bold:true};if(n>6)for(let j=5;j<=7;j++)plan.getCell(n,j).numFmt='"R$" #,##0.00';}
+          plan.mergeCells(4,1,4,8);faixa(plan.getRow(4),1,8,false);plan.getCell("A4").font={bold:true};plan.getCell("A4").alignment={horizontal:"left"};
+          for(let n=5;n<=total;n++){faixa(plan.getRow(n),1,8,n===5,false);if(n===total)plan.getRow(n).font={bold:true};if(n>5)for(let j=5;j<=7;j++)plan.getCell(n,j).numFmt='"R$" #,##0.00';}
           plan.getColumn(1).width=23;plan.getColumn(5).width=Math.max(24,plan.getColumn(5).width);plan.getColumn(7).width=19;
           plan.autoFilter={from:{row:cab,column:1},to:{row:cab+itens.length,column:8}};plan.views=[{state:"frozen",ySplit:1}];
           for(let n=cab+1;n<=cab+itens.length;n++){for(const j of [1,2,4])plan.getCell(n,j).alignment={vertical:"middle",horizontal:"center"};const c=plan.getCell(n,4),v=String(c.value??"");if(/^[1-9][0-9]{0,14}$/.test(v)){c.value=Number(v);c.numFmt="0";}}
