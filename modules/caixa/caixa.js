@@ -100,9 +100,10 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     const wb=XLSX.utils.book_new();
     const tituloPeriodo=periodo==="personalizado"?(rangeStart||"")+" a "+(rangeEnd||""):periodo==="mes"?"Mês":periodo==="semana"?"Semana":"Dia";
     const base=selectedDate||od();
-    const resumo=[["GESTÃO COCO BAMBU | RELATÓRIO DO CAIXA"],["Período",tituloPeriodo],["Data de referência",base],["Aba selecionada",abaExportacao],["Tipo",tipo||"Todos"],["Status",status||"Todos"],["Colaborador",busca||"Todos"],["Gerado em",new Date().toLocaleString("pt-BR")],[],["CATEGORIA","QUANTIDADE","TOTAL (R$)"]];
+    const resumo=[["GESTÃO COCO BAMBU | RELATÓRIO DO CAIXA"],["Período",tituloPeriodo],["Data de referência",base.split("-").reverse().join("/")],["Aba selecionada",abaExportacao],["Tipo",tipo||"Todos"],["Status",status||"Todos"],["Colaborador",busca||"Todos"],["Gerado em",new Date().toLocaleString("pt-BR")],[],["CATEGORIA","QUANTIDADE","TOTAL (R$)","% DO TOTAL"]];
     for(const c of ["freelance","dobra","folga","vale","estaff"]){const itens=filtrados.filter(x=>x.categoria===c);resumo.push([c==="estaff"?"ESTAFF":cat[c],itens.length,itens.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);}
     resumo.push(["TOTAL GERAL",filtrados.length,filtrados.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);
+    const totalResumo=resumo[resumo.length-1][2];for(const linha of resumo.slice(10))linha[3]=totalResumo?linha[2]/totalResumo:0;
     const wsResumo=XLSX.utils.aoa_to_sheet(resumo);wsResumo["!cols"]=[{wch:35},{wch:27},{wch:20}];
     for(let i=11;i<=resumo.length;i++){const cel=wsResumo["C"+i];if(cel)cel.z='"R$" #,##0.00';}
     XLSX.utils.book_append_sheet(wb,wsResumo,"RESUMO");
@@ -142,6 +143,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
       const plan=excel.addWorksheet(aba,{views:[{state:"frozen",ySplit:5}]});
       for(const linha of dados)plan.addRow(linha);
       const ehResumo=aba==="RESUMO";
+      const ehEstaff=aba==="ESTAFF";
       const qtd=ehResumo?Math.max(3,...dados.map(l=>l.length)):8;
       plan.columns=Array.from({length:qtd},(_,j)=>({width:ehResumo?[38,26,22][j]||18:origem["!cols"]?.[j]?.wch||17}));
       plan.getRow(1).height=23;
@@ -149,12 +151,13 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
         cel.fill={type:"pattern",pattern:"solid",fgColor:{argb:corMarrom}};
         cel.font={name:"Calibri",size:12,bold:true,color:{argb:"FFFFFFFF"}};
       }
+      const faixa=(row,j1,j2,escura=false,alternada=false)=>{for(let j=j1;j<=j2;j++){const c=row.getCell(j);c.border=borda;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:escura?corMarrom:alternada?"FFFFF1E3":"FFFFFFFF"}};c.font={name:"Calibri",size:11,bold:escura,color:{argb:escura?"FFFFFFFF":"FF111111"}};c.alignment={vertical:"middle",wrapText:true,horizontal:j===1?"left":"right"};}row.height=23;};
+      plan.mergeCells(1,1,1,qtd);faixa(plan.getRow(1),1,qtd,true);plan.getCell("A1").alignment={vertical:"middle",horizontal:"left"};
       if(ehResumo){
-        for(let n=2;n<=plan.rowCount;n++){
-          const row=plan.getRow(n);
-          if(n===2||n===3)for(let j=1;j<=2;j++){const c=row.getCell(j);c.border=borda;}
-          if(n>=11&&n<=plan.rowCount){const c=row.getCell(3);if(typeof c.value==="number")c.numFmt='"R$" #,##0.00';}
-        }
+        plan.columns=[{width:38},{width:26},{width:22},{width:18}];
+        plan.views=[{state:"frozen",ySplit:10}];
+        for(let n=2;n<=8;n++){plan.mergeCells(n,2,n,4);faixa(plan.getRow(n),1,4,false,n%2===0);plan.getCell(n,2).alignment={vertical:"middle",horizontal:"left"};}
+        for(let n=10;n<=plan.rowCount;n++){faixa(plan.getRow(n),1,4,n===10||n===plan.rowCount,n%2===0);if(n>10){plan.getCell(n,3).numFmt='"R$" #,##0.00';plan.getCell(n,4).numFmt="0.0%";}}
       }else{
         const cab=plan.getRow(5);cab.height=25;
         for(let j=1;j<=8;j++){
@@ -173,7 +176,22 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           if(typeof valor.value==="number")valor.numFmt='"R$" #,##0.00';
         }
         plan.autoFilter={from:{row:5,column:1},to:{row:5,column:8}};
+        if(ehEstaff){
+          const itens=filtrados.filter(x=>x.estaff),grupos=new Map();
+          for(const x of itens){const f=x.estaff.caixa_estaff_fechamentos||{},k=f.periodo_inicio+"|"+f.periodo_fim;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x.estaff);}
+          const soma=(a,k)=>a.reduce((n,x)=>n+Number(x[k]||0),0);
+          const linhas=[["RESUMO DE GASTOS POR SEMANA"],["Valores das diárias realizadas no período filtrado"],["Início","Fim","Diárias","Profissionais","Valor das diárias","Taxas","Total bruto","Status"]];
+          for(const [k,g] of [...grupos].sort((a,b)=>a[0].localeCompare(b[0]))){const [ini,fim]=k.split("|");linhas.push([dataBR(ini),dataBR(fim),g.length,new Set(g.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(g,"diaria"),soma(g,"taxa"),soma(g,"bruto"),g[0].caixa_estaff_fechamentos?.status==="pago"?"Pago":"Pendente"]);}
+          const all=itens.map(x=>x.estaff);linhas.push([periodo==="mes"?"TOTAL MENSAL":"TOTAL DO PERÍODO","",all.length,new Set(all.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(all,"diaria"),soma(all,"taxa"),soma(all,"bruto"),""]);linhas.push([]);
+          plan.spliceRows(4,0,...linhas);
+          const total=4+linhas.length-2,cab=5+linhas.length;
+          plan.mergeCells(4,1,4,8);plan.mergeCells(5,1,5,8);faixa(plan.getRow(4),1,8,true);faixa(plan.getRow(5),1,8);
+          for(let n=6;n<=total;n++){faixa(plan.getRow(n),1,8,n===6||n===total,n%2===0);if(n>6)for(let j=5;j<=7;j++)plan.getCell(n,j).numFmt='"R$" #,##0.00';}
+          plan.getColumn(1).width=23;plan.getColumn(5).width=Math.max(24,plan.getColumn(5).width);plan.getColumn(7).width=19;
+          plan.autoFilter={from:{row:cab,column:1},to:{row:cab+itens.length,column:8}};plan.views=[{state:"frozen",ySplit:cab}];
+        }
       }
+      if(ehResumo||ehEstaff){plan.pageSetup={paperSize:9,orientation:ehEstaff?"landscape":"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0};}
     }
     const buffer=await excel.xlsx.writeBuffer();
     const url=URL.createObjectURL(new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
