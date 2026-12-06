@@ -113,13 +113,14 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
       return /^\d{4}-\d{2}-\d{2}$/.test(str)?str.slice(8,10)+"/"+str.slice(5,7)+"/"+str.slice(0,4):str;
     };
     const montar=(itens,nome)=>{
-      const linhas=[["GESTÃO COCO BAMBU | "+nome],["Período",tituloPeriodo],["Registros",itens.length],[],colunas];
-      for(const x of itens)linhas.push([dataBR(x.data_operacional),dataBR(x.data_documento),x.estaff?"ESTAFF":cat[x.categoria]||x.categoria,x.estaff?String(x.estaff.servico_id||""):numerosExportados.get(x.id)||"",x.colaborador_nome_extraido||"",x.estaff?x.estaff.funcao||"":funcaoDe(x),["freelance","dobra","folga"].includes(x.categoria)?"Reforçar Setor":"",Number(x.valor_extraido||0)]);
+      const cols=nome==="ESTAFF"?colunas.map((c,i)=>i===3?"Pagamento profissional":c):colunas;
+      const linhas=[["GESTÃO COCO BAMBU | "+nome],["Período",tituloPeriodo],["Registros",itens.length],[],cols];
+      for(const x of itens)linhas.push([dataBR(x.data_operacional),dataBR(x.data_documento),x.estaff?"ESTAFF":cat[x.categoria]||x.categoria,x.estaff?(nome==="ESTAFF"?Number(x.estaff.diaria||0):""):numerosExportados.get(x.id)||"",x.colaborador_nome_extraido||"",x.estaff?x.estaff.funcao||"":funcaoDe(x),["freelance","dobra","folga"].includes(x.categoria)?"Reforçar Setor":"",Number(x.valor_extraido||0)]);
       linhas.push(["TOTAL","","","","","","",itens.reduce((n,x)=>n+Number(x.valor_extraido||0),0)]);
       const ws=XLSX.utils.aoa_to_sheet(linhas);
       const largurasMin=[16,16,11,17,18,12,15,12];
       const largurasMax=[19,19,14,19,38,29,20,17];
-      ws["!cols"]=colunas.map((cab,j)=>{
+      ws["!cols"]=cols.map((cab,j)=>{
         const conteudos=[cab,...linhas.slice(5,-1).map(l=>String(l[j]??""))];
         return {wch:Math.max(largurasMin[j],Math.min(largurasMax[j],Math.max(...conteudos.map(v=>v.length))+2))};
       });
@@ -183,7 +184,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           const itens=filtrados.filter(x=>x.estaff),grupos=new Map();
           for(const x of itens){const f=x.estaff.caixa_estaff_fechamentos||{},k=f.periodo_inicio+"|"+f.periodo_fim;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x.estaff);}
           const soma=(a,k)=>a.reduce((n,x)=>n+Number(x[k]||0),0);
-          const linhas=[["RESUMO DE GASTOS POR SEMANA"],["Início","Fim","Diárias","Profissionais","Valor das diárias","Taxas","Total bruto","Status"]];
+          const linhas=[["RESUMO DE GASTOS POR SEMANA"],["Início","Fim","Diárias","Profissionais","Pagamento profissionais","Taxas","Total bruto","Status"]];
           for(const [k,g] of [...grupos].sort((a,b)=>a[0].localeCompare(b[0]))){const [ini,fim]=k.split("|");linhas.push([dataBR(ini),dataBR(fim),g.length,new Set(g.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(g,"diaria"),soma(g,"taxa"),soma(g,"bruto"),g.every(x=>x.caixa_estaff_fechamentos?.status==="pago")?"Pago":g.some(x=>x.caixa_estaff_fechamentos?.status==="pago")?"Parcial":"Pendente"]);}
           const all=itens.map(x=>x.estaff);linhas.push([periodo==="mes"?"TOTAL MENSAL":"TOTAL DO PERÍODO","",all.length,new Set(all.map(x=>String(x.colaborador||"").toLowerCase())).size,soma(all,"diaria"),soma(all,"taxa"),soma(all,"bruto"),""]);linhas.push([]);
           plan.spliceRows(4,0,...linhas);
@@ -192,7 +193,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
           for(let n=5;n<=total;n++){faixa(plan.getRow(n),1,8,n===5,false);if(n===total)plan.getRow(n).font={bold:true};if(n>5)for(let j=5;j<=7;j++)plan.getCell(n,j).numFmt='"R$" #,##0.00';}
           plan.getColumn(1).width=23;plan.getColumn(5).width=Math.max(24,plan.getColumn(5).width);plan.getColumn(7).width=19;
           plan.autoFilter={from:{row:cab,column:1},to:{row:cab+itens.length,column:8}};plan.views=[{state:"frozen",ySplit:1}];
-          for(let n=cab+1;n<=cab+itens.length;n++){for(const j of [1,2,4])plan.getCell(n,j).alignment={vertical:"middle",horizontal:"center"};const c=plan.getCell(n,4),v=String(c.value??"");if(/^[1-9][0-9]{0,14}$/.test(v)){c.value=Number(v);c.numFmt="0";}}
+          for(let n=cab+1;n<=cab+itens.length;n++){for(const j of [1,2,4])plan.getCell(n,j).alignment={vertical:"middle",horizontal:"center"};plan.getCell(n,4).numFmt='"R$" #,##0.00';}
           faixa(plan.getRow(cab+itens.length+1),1,8,false);plan.getRow(cab+itens.length+1).font={bold:true};plan.getCell(cab+itens.length+1,8).numFmt='"R$" #,##0.00';
 
         }
