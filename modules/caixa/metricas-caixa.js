@@ -46,6 +46,11 @@
     // Every calendar day in the exported interval, including service dates before competence.
     const refs=Array.from({length:hi-lo+1},(_,i)=>lo+i);
     const refText=br(fromSerial(reference));
+    const months=distinct(refs.map(monthStart));
+    const monthText=n=>fromSerial(n).slice(5,7)+"/"+fromSerial(n).slice(0,4);
+    const weekOptions=Array.from({length:6},(_,i)=>(i+1)+"ª semana");
+    const defaultWeek=Math.floor((monday(reference)-monday(monthStart(reference)))/7)+1;
+    const weeksInMonth=Math.ceil((nextMonth(reference)-monday(monthStart(reference)))/7);
     const start=mode==="Dia"?reference:mode==="Semana"?monday(reference):monday(monthStart(reference));
     const month=monthStart(reference),next=nextMonth(reference);
     const bucket=x=>{
@@ -61,16 +66,18 @@
     const stats=roles.map((name,i)=>({name,i,n:count(name)})).sort((a,b)=>b.n-a.n||a.i-b.i);
     const headers=Array.from({length:7},(_,i)=>mode==="Dia"?(i===0?refText:""):mode==="Semana"?days[i]+" "+br(fromSerial(start+i)).slice(0,5):i===6?(count(null,7)?"Outras datas":""):start+i*7<next?(i+1)+"ª SEM "+br(fromSerial(start+i*7)).slice(0,5):"");
     m.columns=[{width:39},...Array.from({length:7},()=>({width:11})),{width:13},{width:3},...Array.from({length:8},()=>({width:10}))];
-    // A:I matrix; K:R charts. The reference date drives both week and month.
+    // A:I matrix; K:R charts. Month and week explicitly selected; Dia uses the day filter.
     m.getRow(1).height=36;m.getRow(2).height=23;m.getRow(3).height=9;
     merge(1,1,18,"COCO BAMBU RECREIO  |  QUANTIDADE DE REFORÇOS POR FUNÇÃO",{bg:color.brown,fg:color.white,size:22,bold:true,align:"center"});
     merge(2,1,18,"MÉTRICAS OPERACIONAIS  •  DOBRAS  /  FOLGAS  /  FREELANCES  /  ESTAFF",{bg:color.brown,fg:color.gold,size:12,align:"center"});
     const filters=[
       {cols:[1,1],label:"PERÍODO",value:mode,options:["Dia","Semana","Mês"],list:"P"},
-      {cols:[2,4],label:"DATA DE REFERÊNCIA",value:refText,options:refs.map(n=>br(fromSerial(n))),list:"Q"},
-      {cols:[5,7],label:"CATEGORIA",value:"Todas",options:["Todas",...Object.values(cats)],list:"R"},
-      {cols:[8,11],label:"SETOR",value:"Todos",options:["Todos",...sectors],list:"S"},
-      {cols:[12,18],label:"FUNÇÃO",value:"Todas",options:["Todas",...roles],list:"T"}
+      {cols:[2,3],label:"MÊS",value:monthText(month),options:months.map(monthText),list:"X"},
+      {cols:[4,6],label:"SEMANA DO MÊS",value:weekOptions[defaultWeek-1],options:weekOptions,list:"V"},
+      {cols:[7,8],label:"DIA (MODO DIA)",value:refText,options:refs.map(n=>br(fromSerial(n))),list:"Q"},
+      {cols:[9,11],label:"CATEGORIA",value:"Todas",options:["Todas",...Object.values(cats)],list:"R"},
+      {cols:[12,14],label:"SETOR",value:"Todos",options:["Todos",...sectors],list:"S"},
+      {cols:[15,18],label:"FUNÇÃO",value:"Todas",options:["Todas",...roles],list:"T"}
     ];
     m.getRow(4).height=19;m.getRow(5).height=29;
     for(const [i,f] of filters.entries()){
@@ -81,20 +88,25 @@
       f.options.forEach((v,j)=>base.getCell(f.list+(j+2)).value=v);
       const name="METRICAS_LISTA_"+i;
       excel.definedNames.add(b+"$"+f.list+"$2:$"+f.list+"$"+(f.options.length+1),name);
-      c.dataValidation={type:"list",allowBlank:false,formulae:[name],showErrorMessage:true,errorStyle:"stop",errorTitle:"Filtro inválido",error:"Escolha uma opção da lista."};
+      c.dataValidation={type:"list",allowBlank:false,formulae:[i===2?"OFFSET("+name+",0,0,METRICAS_QTD_SEMANAS,1)":name],showErrorMessage:true,errorStyle:"stop",errorTitle:"Filtro inválido",error:"Escolha uma opção da lista."};
     }
     refs.forEach((v,i)=>base.getCell("U"+(i+2)).value=v);
+    months.forEach((v,i)=>base.getCell("Y"+(i+2)).value=v);
+    excel.definedNames.add(b+"$W$7","METRICAS_QTD_SEMANAS");
     // Lookup avoids locale-dependent DATEVALUE parsing.
-    base.getCell("W2").value=F("IFERROR(INDEX($U$2:$U$"+(refs.length+1)+",MATCH("+q+"$B$5,$Q$2:$Q$"+(refs.length+1)+",0)),"+reference+")",reference);
-    base.getCell("W3").value=F("DATE(YEAR(W2),MONTH(W2),1)",month);
-    base.getCell("W4").value=F("DATE(YEAR(W2),MONTH(W2)+1,1)",next);
-    base.getCell("W5").value=F('IF('+q+'$A$5="Dia",W2,IF('+q+'$A$5="Semana",W2-WEEKDAY(W2,2)+1,W3-WEEKDAY(W3,2)+1))',start);
+    base.getCell("W2").value=F("IFERROR(INDEX($U$2:$U$"+(refs.length+1)+",MATCH("+q+"$G$5,$Q$2:$Q$"+(refs.length+1)+",0)),"+reference+")",reference);
+    base.getCell("W3").value=F("IFERROR(INDEX($Y$2:$Y$"+(months.length+1)+",MATCH("+q+"$B$5,$X$2:$X$"+(months.length+1)+",0)),"+month+")",month);
+    base.getCell("W4").value=F("DATE(YEAR(W3),MONTH(W3)+1,1)",next);
+    base.getCell("W7").value=F("ROUNDUP((W4-(W3-WEEKDAY(W3,2)+1))/7,0)",weeksInMonth);
+    base.getCell("W8").value=F("IFERROR(MATCH("+q+"$D$5,$V$2:$V$7,0),0)",defaultWeek);
+    base.getCell("W9").value=F("IF(AND(W8>=1,W8<=W7),1,0)",1);
+    base.getCell("W5").value=F('IF('+q+'$A$5="Dia",W2,IF('+q+'$A$5="Semana",IF(W9=1,W3-WEEKDAY(W3,2)+1+7*(W8-1),0),W3-WEEKDAY(W3,2)+1))',start);
     base.getCell("W6").value=F('IF('+q+'$A$5="Dia",1,IF('+q+'$A$5="Semana",7,ROUNDUP((W4-W5)/7,0)))',mode==="Dia"?1:mode==="Semana"?7:Math.ceil((next-start)/7));
     ["Categoria","Função","Setor","Data do serviço","Competência","Incluído","Faixa"].forEach((t,i)=>base.getCell(1,i+1).value=t);
     data.forEach((x,i)=>{
       const r=i+2,n=bucket(x);
       [x.categoria,x.funcao,x.setor,x.dia,serial(x.competencia)].forEach((v,j)=>base.getCell(r,j+1).value=v);
-      base.getCell("F"+r).value=F('IF(AND(OR('+q+'$E$5="Todas",A'+r+'='+q+'$E$5),OR('+q+'$H$5="Todos",C'+r+'='+q+'$H$5),OR('+q+'$L$5="Todas",B'+r+'='+q+'$L$5)),IF('+q+'$A$5="Mês",IF(AND(E'+r+'>=$W$3,E'+r+'<$W$4),1,0),IF(AND(D'+r+'>0,D'+r+'>=$W$5,D'+r+'<$W$5+$W$6),1,0)),0)',n?1:0);
+      base.getCell("F"+r).value=F('IF(AND(OR('+q+'$I$5="Todas",A'+r+'='+q+'$I$5),OR('+q+'$L$5="Todos",C'+r+'='+q+'$L$5),OR('+q+'$O$5="Todas",B'+r+'='+q+'$O$5)),IF('+q+'$A$5="Mês",IF(AND(E'+r+'>=$W$3,E'+r+'<$W$4),1,0),IF(AND($W$5>0,D'+r+'>0,D'+r+'>=$W$5,D'+r+'<$W$5+$W$6),1,0)),0)',n?1:0);
       base.getCell("G"+r).value=F('IF(F'+r+'=0,0,IF('+q+'$A$5="Mês",IF(AND(D'+r+'>=$W$5,D'+r+'<$W$5+7*$W$6),INT((D'+r+'-$W$5)/7)+1,7),D'+r+'-$W$5+1))',n);
     });
     // Exact match for role strings containing Excel wildcard symbols.
@@ -106,15 +118,18 @@
       base.getCell("L"+r).value=F("RANK(K"+r+",$K$2:$K$"+roleEnd+",0)+COUNTIF($K$2:K"+r+",K"+r+")-1",stats.findIndex(x=>x.name===name)+1);
     });
     m.getRow(6).height=21;
-    merge(6,1,18,F('IF(A5="Dia","Dia: "&B5,IF(A5="Semana","Semana: "&TEXT('+b+'$W$5,"dd/mm/yyyy")&" a "&TEXT('+b+'$W$5+6,"dd/mm/yyyy"),"Mês: "&TEXT('+b+'$W$3,"mm/yyyy")))&"  |  Selecione o período, a referência e os filtros acima."', (mode==="Dia"?"Dia: "+refText:mode==="Semana"?"Semana: "+br(fromSerial(start))+" a "+br(fromSerial(start+6)):"Mês: "+fromSerial(month).slice(5,7)+"/"+fromSerial(month).slice(0,4))+"  |  Selecione o período, a referência e os filtros acima."),{fg:color.muted,size:11,align:"center"});
+    const fmtData=x=>'TEXT('+x+',"dd/mm")&"/"&YEAR('+x+')';
+    const w5=b+'$W$5';
+    const statusFormula='IF(A5="Dia","Dia: "&G5,IF(A5="Semana",IF('+b+'$W$9=0,"Semana inválida para o mês. Selecione outra semana.",D5&" — "&'+fmtData(w5)+'&" a "&'+fmtData(w5+'+6')+'),"Mês: "&B5))&"  |  Selecione os filtros acima."';
+    merge(6,1,18,F(statusFormula,(mode==="Dia"?"Dia: "+refText:mode==="Semana"?weekOptions[defaultWeek-1]+" — "+br(fromSerial(start))+" a "+br(fromSerial(start+6)):"Mês: "+monthText(month))+"  |  Selecione os filtros acima."),{fg:color.muted,size:11,align:"center"});
     m.getRow(7).height=8;m.getRow(8).height=27;
-    merge(8,1,9,F('"DETALHAMENTO POR FUNÇÃO  —  "&UPPER(E5)',"DETALHAMENTO POR FUNÇÃO  —  TODAS"),{bg:color.brown,fg:color.white,bold:true,size:14,indent:1});
+    merge(8,1,9,F('"DETALHAMENTO POR FUNÇÃO  —  "&UPPER(I5)',"DETALHAMENTO POR FUNÇÃO  —  TODAS"),{bg:color.brown,fg:color.white,bold:true,size:14,indent:1});
     merge(8,11,18,"REFORÇOS POR PERÍODO E FUNÇÃO",{bg:color.brown,fg:color.white,bold:true,size:14,indent:1});
     m.getRow(9).height=34;
     cell(9,1,"FUNÇÃO",{bg:color.cream,bold:true,indent:1});
     const w=b+"$W$";
     for(let i=0;i<7;i++){
-      const k=i+1,formula='IF($A$5="Dia",'+(i===0?'$B$5':'""')+',IF($A$5="Semana","'+days[i]+' "&TEXT('+w+'5+'+i+',"dd/mm"),'+(i===6?'IF('+cnt(null,7)+'>0,"Outras datas","")':'IF('+k+'<='+w+'6,"'+k+'ª SEM "&TEXT('+w+'5+'+(i*7)+',"dd/mm"),"")')+'))';
+      const k=i+1,formula='IF($A$5="Dia",'+(i===0?'$G$5':'""')+',IF($A$5="Semana",IF('+w+'9=0,"","'+days[i]+' "&TEXT('+w+'5+'+i+',"dd/mm")),'+(i===6?'IF('+cnt(null,7)+'>0,"Outras datas","")':'IF('+k+'<='+w+'6,"'+k+'ª SEM "&TEXT('+w+'5+'+(i*7)+',"dd/mm"),"")')+'))';
       cell(9,i+2,F(formula,headers[i]),{bg:color.cream,bold:true,align:"center",size:11,wrap:true});
     }
     cell(9,9,"TOTAL",{bg:color.gold,bold:true,align:"center"});
