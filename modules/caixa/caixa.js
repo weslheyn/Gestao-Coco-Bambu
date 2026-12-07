@@ -211,7 +211,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
       if(ehResumo||ehEstaff){plan.pageSetup={paperSize:9,orientation:ehEstaff?"landscape":"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0};}
     }
     // A métrica é construída com os mesmos lançamentos já filtrados, sem alterar as abas atuais.
-    const metricas=window.CaixaMetricas.adicionar(excel,filtrados,funcaoDe);
+    const metricas=window.CaixaMetricas.adicionar(excel,filtrados,funcaoDe,{periodo,referencia:periodo==="personalizado"?fim:base,inicio:ini,fim});
     const buffer=await window.CaixaMetricas.inserirGraficos(await excel.xlsx.writeBuffer(),metricas,window.JSZip);
     const url=URL.createObjectURL(new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
     const link=document.createElement("a");link.href=url;const mesArquivo=v=>new Intl.DateTimeFormat("pt-BR",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(v.slice(0,7)+"-01T12:00:00Z")).replace(/ de /g," ").toUpperCase();const periodoArquivo=ini.slice(0,7)===fim.slice(0,7)?mesArquivo(ini):mesArquivo(ini)+" A "+mesArquivo(fim);link.download="FECHAMENTO - DOBRAS - FOLGAS - FREELANCE - ESTAFF - "+periodoArquivo+".xlsx";document.body.appendChild(link);link.click();link.remove();
