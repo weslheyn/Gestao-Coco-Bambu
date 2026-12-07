@@ -69,7 +69,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     const registros=[];
     const campos="id,categoria,origem,data_hora_recebimento,data_operacional,data_documento,colaborador_nome_extraido,valor_extraido,dados_extraidos,status";
     for(let inicio=0;;inicio+=1000){
-      const {data,error}=await sb.from("caixa_lancamentos").select(campos).neq("status","cancelado").order("data_hora_recebimento",{ascending:false}).range(inicio,inicio+999);
+      const {data,error}=await sb.from("caixa_lancamentos").select(campos).neq("status","cancelado").order("data_hora_recebimento",{ascending:false}).order("id").range(inicio,inicio+999);
       if(error)throw error;
       registros.push(...(data||[]));
       if(!data||data.length<1000)break;
@@ -77,12 +77,12 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
     const busca=(document.getElementById("q")?.value||"").toLocaleLowerCase("pt-BR");
     const tipo=document.getElementById("type")?.value||"";
     const status=document.getElementById("st")?.value||"";
-    const abaExportacao=tab==="estaff"?"todos":tab;
-    const filtrados=registros.filter(x=>{
-      const abaOk=abaExportacao==="todos"||abaExportacao==="rel"||(abaExportacao==="conf"&&x.status==="aguardando_conferencia")||x.categoria===abaExportacao;
-      return inPeriod(x.data_operacional)&&abaOk&&(!tipo||x.categoria===tipo)&&(!status||x.status===status)&&(!busca||String(x.colaborador_nome_extraido||"").toLocaleLowerCase("pt-BR").includes(busca));
-    });
-    if(["todos","rel","conf"].includes(abaExportacao)&&(!tipo||tipo==="estaff")){
+    // Exportação geral: a aba de navegação não limita o relatório mensal.
+    // Apenas o período e os filtros explicitamente selecionados são aplicados.
+    const filtrados=registros.filter(x=>
+      inPeriod(x.data_operacional)&&(!tipo||x.categoria===tipo)&&(!status||x.status===status)&&(!busca||String(x.colaborador_nome_extraido||"").toLocaleLowerCase("pt-BR").includes(busca))
+    );
+    if(!tipo||tipo==="estaff"){
       const ref=selectedDate||od(),d=new Date(ref+"T12:00:00"),iso=x=>[x.getFullYear(),String(x.getMonth()+1).padStart(2,"0"),String(x.getDate()).padStart(2,"0")].join("-");
       let a=ref,b=ref;
       if(periodo==="mes"){a=ref.slice(0,7)+"-01";b=iso(new Date(d.getFullYear(),d.getMonth()+1,0))}
@@ -92,7 +92,7 @@ function od(){let d=new Date(),p=new Intl.DateTimeFormat("en-CA",{timeZone:"Amer
       const resp=await fetch("https://eujcktievzdhfjpfpuql.supabase.co/functions/v1/caixa-consultar-estaff?"+new URLSearchParams({inicio:a,fim:b}),{headers:{Authorization:"Bearer "+data.session.access_token},cache:"no-store"});
       const j=await resp.json();if(!resp.ok)throw Error(j.error||"Falha na consulta ESTAFF");
       const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-      for(const x of j.servicos){const st=x.caixa_estaff_fechamentos?.status||x.status;if(st==="cancelado"||(status&&st!==status)||(abaExportacao==="conf"&&st!=="aguardando_conferencia")||(busca&&!norm(x.colaborador).includes(norm(busca))))continue;
+      for(const x of j.servicos){const st=x.caixa_estaff_fechamentos?.status||x.status;if(st==="cancelado"||(status&&st!==status)||(busca&&!norm(x.colaborador).includes(norm(busca))))continue;
       filtrados.push({id:"estaff:"+x.id,categoria:"estaff",data_operacional:x.data_servico,data_documento:x.data_servico,colaborador_nome_extraido:x.colaborador,valor_extraido:Number(x.bruto||0),status:st,estaff:x});}
     }
     if(!filtrados.length){alert("Nenhum lançamento encontrado para os filtros selecionados.");return;}
