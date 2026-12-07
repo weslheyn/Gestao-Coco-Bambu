@@ -1,143 +1,163 @@
-/* Dashboard gerencial da exportação do Caixa. Sem consultas ou alterações no banco. */
+/* Dashboard de quantidades do Caixa. Somente exportação; não acessa nem altera registros. */
 (() => {
-  const categorias = {dobra:"Dobras", folga:"Folgas", freelance:"Freelances", estaff:"ESTAFF"};
-  const dias = ["Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado","Domingo"];
-  const moeda = '"R$" #,##0.00';
-  const marrom = "FF994600", claro = "FFFFEFE1", cinza = "FFF4F4F4";
-  const fmt = d => d.split("-").reverse().join("/");
-  const iso = d => d.toISOString().slice(0,10);
-  const date = v => {const s=String(v||"").slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(s)?s:"";};
-  const semana = d => {
-    if(!d)return "Sem data";
-    const a=new Date(d+"T12:00:00Z");a.setUTCDate(a.getUTCDate()-(a.getUTCDay()+6)%7);
-    const b=new Date(a);b.setUTCDate(b.getUTCDate()+6);
-    return iso(a)+"|"+iso(b);
-  };
-  const labelSemana = s => s==="Sem data"?s:s.split("|").map(fmt).join(" a ");
-  const nomeFuncao = s => String(s||"").trim().replace(/\s+/g," ").toLocaleUpperCase("pt-BR")||"SEM FUNÇÃO CADASTRADA";
-  const normal = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  const sum = a => Math.round(a.reduce((n,x)=>n+x.valor,0)*100)/100;
-  const distinct = a => [...new Set(a)];
-  function preparar(registros, funcaoDe) {
-    const funcoes = new Map();
-    return registros.filter(x=>categorias[x.categoria]).map(x=>{
-      const fechamento=x.estaff?.caixa_estaff_fechamentos;
-      const servico=date(x.estaff?.data_servico||x.data_documento)||date(x.data_operacional);
-      const competencia=date(fechamento?.periodo_fim)||date(x.data_operacional)||servico;
-      const f=nomeFuncao(x.estaff?x.estaff.funcao:funcaoDe(x)),k=normal(f);
-      if(!funcoes.has(k))funcoes.set(k,f);
-      const s=fechamento&&date(fechamento.periodo_inicio)&&date(fechamento.periodo_fim)
-        ?date(fechamento.periodo_inicio)+"|"+date(fechamento.periodo_fim):semana(servico);
-      return {categoria:categorias[x.categoria],funcao:funcoes.get(k),mes:competencia.slice(0,7)||"Sem data",
-        semana:s,dia:servico?dias[(new Date(servico+"T12:00:00Z").getUTCDay()+6)%7]:"Sem data",
-        valor:Number(x.valor_extraido)||0};
+  const cats={dobra:"Dobras",folga:"Folgas",freelance:"Freelances",estaff:"ESTAFF"};
+  const days=["SEG","TER","QUA","QUI","SEX","SÁB","DOM"];
+  const distinct=a=>[...new Set(a)];
+  const sorted=a=>distinct(a).sort((x,y)=>x.localeCompare(y,"pt-BR"));
+  const iso=v=>{const s=String(v||"").slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+"T00:00:00Z"))?s:"";};
+  const serial=s=>s?Math.round(Date.parse(s+"T00:00:00Z")/86400000)+25569:0;
+  const fromSerial=n=>new Date((n-25569)*86400000).toISOString().slice(0,10);
+  const br=s=>s.split("-").reverse().join("/");
+  const monday=n=>n-((n-2)%7+7)%7;
+  const monthStart=n=>serial(fromSerial(n).slice(0,7)+"-01");
+  const nextMonth=n=>{const d=new Date((monthStart(n)-25569)*86400000);d.setUTCMonth(d.getUTCMonth()+1);return Math.round(d.getTime()/86400000)+25569;};
+  const norm=s=>String(s||"").trim().replace(/\s+/g," ").toLocaleUpperCase("pt-BR");
+  function preparar(registros,funcaoDe){
+    const roles=new Map(),sectors=new Map();
+    const canonical=(map,s)=>{const k=s.normalize("NFD").replace(/[\u0300-\u036f]/g,"");if(!map.has(k))map.set(k,s);return map.get(k);};
+    return registros.filter(x=>cats[x.categoria]).map(x=>{
+      const f=x.estaff?.caixa_estaff_fechamentos;
+      const servico=iso(x.estaff?.data_servico)||iso(x.data_documento)||iso(x.data_operacional);
+      const competencia=iso(f?.periodo_fim)||iso(x.data_operacional)||servico;
+      return {categoria:cats[x.categoria],
+        funcao:canonical(roles,norm(x.estaff?.funcao||funcaoDe(x))||"SEM FUNÇÃO CADASTRADA"),
+        setor:canonical(sectors,norm(x.estaff?.setor||x.setor||x.dados_extraidos?.setor)||"SEM SETOR CADASTRADO"),
+        servico,competencia,mes:competencia.slice(0,7),dia:serial(servico)};
     });
   }
-  function adicionar(excel, registros, funcaoDe) {
-    const data=preparar(registros,funcaoDe),m=excel.addWorksheet("MÉTRICAS",{views:[{state:"frozen",ySplit:4,showGridLines:false}]});
-    const base=excel.addWorksheet("BASE MÉTRICAS",{state:"hidden"});
-    base.state="hidden";
-    const roles=distinct(data.map(x=>x.funcao)).sort((a,b)=>a.localeCompare(b,"pt-BR"));
-    const months=distinct(data.map(x=>x.mes)).sort(),weeks=distinct(data.map(x=>x.semana)).sort();
-    const weekdays=[...dias,...(data.some(x=>x.dia==="Sem data")?["Sem data"]:[])];
-    const cats=Object.values(categorias);
-    const last=Math.max(2,data.length+1);
-    base.addRow(["Categoria","Função","Mês de competência","Semana","Dia do serviço","Valor","Incluído no filtro"]);
-    for(const [i,x] of data.entries()){
-      const r=i+2;
-      base.addRow([x.categoria,x.funcao,x.mes,labelSemana(x.semana),x.dia,x.valor,
-        {formula:"IF(AND(OR('MÉTRICAS'!$A$4=\"Todas\",A"+r+"='MÉTRICAS'!$A$4),OR('MÉTRICAS'!$D$4=\"Todos\",C"+r+"='MÉTRICAS'!$D$4),OR('MÉTRICAS'!$G$4=\"Todas\",D"+r+"='MÉTRICAS'!$G$4),OR('MÉTRICAS'!$J$4=\"Todos\",E"+r+"='MÉTRICAS'!$J$4)),1,0)",result:1}]);
-    }
-    base.getColumn(6).numFmt=moeda;
-    const ranges=Object.fromEntries("ABCDEFG".split("").map(c=>[c,"'BASE MÉTRICAS'!$"+c+"$2:$"+c+"$"+last]));
-    const criteria=(...pairs)=>[ranges.G,"1",...pairs.flatMap(([c,v])=>[ranges[c],v])].join(",");
-    const formula=(r,c,f,result,monetario=false)=>{const cell=m.getCell(r,c);cell.value={formula:f,result};if(monetario)cell.numFmt=moeda;};
-    const calc=(r,c,sample,pairs,cost=false)=>formula(r,c,(cost?"SUMIFS("+ranges.F+",":"COUNTIFS(")+criteria(...pairs)+")",cost?sum(sample):sample.length,cost);
-    const fill=(cell,color)=>cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:color}};
-    const faixa=(r,a,b,header=false)=>{
-      m.getRow(r).height=header?23:19;
-      for(let c=a;c<=b;c++){const cell=m.getCell(r,c);fill(cell,header?marrom:(r%2?cinza:"FFFFFFFF"));cell.font={name:"Calibri",size:11,bold:header,color:{argb:header?"FFFFFFFF":"FF222222"}};cell.alignment={vertical:"middle",horizontal:c===a?"left":"right",wrapText:false};}
+  function adicionar(excel,registros,funcaoDe,opcoes={}){
+    const data=preparar(registros,funcaoDe);
+    const m=excel.addWorksheet("MÉTRICAS",{views:[{state:"frozen",ySplit:5,showGridLines:false,zoomScale:80}]});
+    const base=excel.addWorksheet("BASE MÉTRICAS",{state:"hidden"});base.state="hidden";
+    const roles=sorted(data.map(x=>x.funcao)),sectors=sorted(data.map(x=>x.setor));
+    const color={brown:"FF492610",gold:"FFE8C679",goldPale:"FFF8E8BF",cream:"FFF2EADD",teal:"FF007E83",tealPale:"FFE7F4F3",white:"FFFFFFFF",text:"FF33251F",muted:"FF766A60",line:"FFE9E1D8"};
+    const last=Math.max(2,data.length+1),roleEnd=Math.max(2,roles.length+1);
+    const q="'MÉTRICAS'!",b="'BASE MÉTRICAS'!";
+    const range=c=>b+"$"+c+"$2:$"+c+"$"+last;
+    const rr=c=>b+"$"+c+"$2:$"+c+"$"+roleEnd;
+    const fill=(c,v)=>c.fill={type:"pattern",pattern:"solid",fgColor:{argb:v}};
+    const cell=(r,c,v,style={})=>{const x=m.getCell(r,c);x.value=v;fill(x,style.bg||color.white);x.font={name:"Calibri",size:style.size||12,bold:!!style.bold,color:{argb:style.fg||color.text}};x.alignment={vertical:"middle",horizontal:style.align||"left",wrapText:!!style.wrap,indent:style.indent||0};if(style.num)x.numFmt=style.num;return x;};
+    const merge=(r,a,z,v,style)=>{m.mergeCells(r,a,r,z);return cell(r,a,v,style);};
+    const F=(formula,result)=>({formula,result});
+    const reference=serial(iso(opcoes.referencia))||Math.max(0,...data.map(x=>serial(x.competencia)||x.dia))||serial(new Date().toISOString().slice(0,10));
+    const mode=opcoes.periodo==="hoje"?"Dia":opcoes.periodo==="semana"?"Semana":"Mês";
+    const dates=[reference,...data.flatMap(x=>[x.dia,serial(x.competencia)]),serial(iso(opcoes.inicio)),serial(iso(opcoes.fim))].filter(n=>n>0);
+    const lo=Math.min(...dates),hi=Math.max(...dates);
+    // Every calendar day in the exported interval, including service dates before competence.
+    const refs=Array.from({length:hi-lo+1},(_,i)=>lo+i);
+    const refText=br(fromSerial(reference));
+    const start=mode==="Dia"?reference:mode==="Semana"?monday(reference):monday(monthStart(reference));
+    const month=monthStart(reference),next=nextMonth(reference);
+    const bucket=x=>{
+      if(!x.dia)return mode==="Mês"&&x.mes===fromSerial(month).slice(0,7)?7:0;
+      if(mode==="Dia")return x.dia===reference?1:0;
+      if(mode==="Semana")return x.dia>=start&&x.dia<start+7?x.dia-start+1:0;
+      if(x.mes!==fromSerial(month).slice(0,7))return 0;
+      const k=Math.floor((x.dia-start)/7)+1;
+      return k>=1&&k<=6&&start+(k-1)*7<next?k:7;
     };
-    const merge=(r,a,b,t)=>{m.mergeCells(r,a,r,b);m.getCell(r,a).value=t;};
-    const section=(r,a,b,t)=>{merge(r,a,b,t);faixa(r,a,b,true);m.getCell(r,a).alignment={horizontal:"left",vertical:"middle"};};
-    m.columns=Array.from({length:12},(_,i)=>({width:i===0?33:14}));
-    section(1,1,12,"GESTÃO COCO BAMBU | MÉTRICAS DE REFORÇO DE PESSOAL");
-    merge(2,1,12,"Coco Bambu Recreio • Filtros atuam em todas as tabelas e gráficos desta aba.");
-    const filtros=[{col:1,range:[1,3],titulo:"CATEGORIA",options:["Todas",...cats]},
-      {col:4,range:[4,6],titulo:"MÊS DE COMPETÊNCIA",options:["Todos",...months]},
-      {col:7,range:[7,9],titulo:"SEMANA",options:["Todas",...weeks.map(labelSemana)]},
-      {col:10,range:[10,12],titulo:"DIA DA SEMANA",options:["Todos",...weekdays]}];
-    filtros.forEach((f,i)=>{
-      section(3,...f.range,f.titulo);merge(4,...f.range,f.options[0]);
-      const c=m.getCell(4,f.col);fill(c,"FFFFE0B2");c.font={name:"Calibri",size:12,bold:true,color:{argb:"FF713800"}};c.alignment={horizontal:"center",vertical:"middle"};
-      const col=8+i,letter="HIJK"[i];f.options.forEach((v,j)=>base.getCell(j+2,col).value=v);
-      const name="METRICAS_FILTRO_"+i;
-      excel.definedNames.add("'BASE MÉTRICAS'!$"+letter+"$2:$"+letter+"$"+(f.options.length+1),name);
-      c.dataValidation={type:"list",allowBlank:false,formulae:[name],showErrorMessage:true,errorTitle:"Filtro inválido",error:"Selecione uma opção da lista."};
-    });
-    m.getRow(4).height=26;
-    merge(5,1,12,"Use as listas acima. Semanas de segunda a domingo; ESTAFF contabilizado no mês do fim do fechamento. Vales não fazem parte desta análise.");
-    m.getCell("A5").font={name:"Calibri",size:10,color:{argb:"FF666666"}};
-    section(7,1,4,"QUANTIDADE DE REFORÇOS / DIÁRIAS"); section(7,5,8,"CUSTO TOTAL");section(7,9,12,"CUSTO MÉDIO POR LANÇAMENTO");
-    [[1,4],[5,8],[9,12]].forEach(([a,b])=>{merge(8,a,b,"");const c=m.getCell(8,a);fill(c,claro);c.font={name:"Calibri",size:20,bold:true,color:{argb:marrom}};c.alignment={horizontal:"center",vertical:"middle"};});
-    m.getRow(8).height=33;
-    calc(8,1,data,[]);calc(8,5,data,[],true);formula(8,9,"IFERROR(E8/A8,0)",data.length?sum(data)/data.length:0,true);
-    section(11,1,3,"CATEGORIAS");section(11,5,7,"DIA DA SEMANA");section(11,9,12,"LEITURA DA MÉTRICA");
-    ["Categoria","Quantidade","Custo (R$)"].forEach((v,i)=>m.getCell(12,i+1).value=v);
-    ["Dia","Quantidade","Custo (R$)"].forEach((v,i)=>m.getCell(12,i+5).value=v);
-    faixa(12,1,3,true);faixa(12,5,7,true);
-    cats.forEach((v,i)=>{const r=13+i,s=data.filter(x=>x.categoria===v);m.getCell(r,1).value=v;calc(r,2,s,[["A","A"+r]]);calc(r,3,s,[["A","A"+r]],true);faixa(r,1,3);});
-    weekdays.forEach((v,i)=>{const r=13+i,s=data.filter(x=>x.dia===v);m.getCell(r,5).value=v;calc(r,6,s,[["E","E"+r]]);calc(r,7,s,[["E","E"+r]],true);faixa(r,5,7);});
-    merge(13,9,12,"1 lançamento = 1 diária/solicitação.");
-    merge(14,9,12,"ESTAFF usa valor bruto (taxa incluída).");
-    merge(15,9,12,"Dia da semana: data do serviço/documento.");
-    merge(16,9,12,"Sem função: registros ainda sem cadastro.");
-    merge(17,9,12,"Os filtros não alteram as demais abas.");
-    merge(18,9,12,"Base limitada ao período exportado no site.");
-    for(let i=13;i<=18;i++){m.getCell(i,9).font={name:"Calibri",size:10,color:{argb:"FF555555"}};}
-    const start=70,end=Math.max(start,start+roles.length-1);
-    section(68,1,12,"DETALHAMENTO POR FUNÇÃO | QUANTIDADE E VALOR POR CATEGORIA");
-    const headers=["Função","Quantidade","Custo total","Custo médio","Dobras qtd.","Dobras R$","Folgas qtd.","Folgas R$","Freelances qtd.","Freelances R$","ESTAFF qtd.","ESTAFF R$"];
-    headers.forEach((v,i)=>m.getCell(69,i+1).value=v);faixa(69,1,12,true);
-    roles.forEach((v,i)=>{
-      const r=start+i,s=data.filter(x=>x.funcao===v);m.getCell(r,1).value=v;
-      calc(r,2,s,[["B","A"+r]]);calc(r,3,s,[["B","A"+r]],true);
-      formula(r,4,"IFERROR(C"+r+"/B"+r+",0)",s.length?sum(s)/s.length:0,true);
-      cats.forEach((cat,j)=>{const sub=s.filter(x=>x.categoria===cat),pairs=[["B","A"+r],["A",'"'+cat+'"']];calc(r,5+j*2,sub,pairs);calc(r,6+j*2,sub,pairs,true);});
-      faixa(r,1,12);
-    });
-    const total=end+1;m.getCell(total,1).value="TOTAL";
-    for(let c=2;c<=12;c++){const l="ABCDEFGHIJKL"[c-1];const sample=c>=5?data.filter(x=>x.categoria===cats[Math.floor((c-5)/2)]):data;const money=c===3||c===4||c>=6&&c%2===0;formula(total,c,c===4?"IFERROR(C"+total+"/B"+total+",0)":"SUM("+l+start+":"+l+end+")",c===4?(data.length?sum(data)/data.length:0):money?sum(sample):sample.length,money);}faixa(total,1,12,true);
-    const ws=total+4,we=Math.max(ws,ws+weeks.length-1);
-    section(ws-2,1,3,"EVOLUÇÃO POR SEMANA");["Semana","Quantidade","Custo (R$)"].forEach((v,i)=>m.getCell(ws-1,i+1).value=v);faixa(ws-1,1,3,true);
-    weeks.forEach((v,i)=>{const r=ws+i,s=data.filter(x=>x.semana===v);m.getCell(r,1).value=labelSemana(v);calc(r,2,s,[["D","A"+r]]);calc(r,3,s,[["D","A"+r]],true);faixa(r,1,3);});
-    // Ranking dinâmico (fórmulas tradicionais compatíveis com Excel 2019).
-    const roleStats=roles.map((v,i)=>({v,i,q:data.filter(x=>x.funcao===v).length,c:sum(data.filter(x=>x.funcao===v))}));
-    const ranks=(key)=>[...roleStats].sort((a,b)=>b[key]-a[key]||a.i-b.i);
-    const qr=ranks("q"),cr=ranks("c");
-    roleStats.forEach((x,i)=>{const r=start+i;formula(r,13,"RANK(B"+r+",$B$"+start+":$B$"+end+",0)+COUNTIF($B$"+start+":B"+r+",B"+r+")-1",qr.indexOf(x)+1);formula(r,14,"RANK(C"+r+",$C$"+start+":$C$"+end+",0)+COUNTIF($C$"+start+":C"+r+",C"+r+")-1",cr.indexOf(x)+1);});
-    const top=Math.max(1,Math.min(10,roles.length));
-    for(let i=0;i<top;i++){
-      const r=i+2,n=i+1;
-      for(const [sorted,rankCol,valCol,labelCol,outCol,key] of [[qr,"M","B",15,16,"q"],[cr,"N","C",17,18,"c"]]){
-        const pick=sorted[i],idx="MATCH("+n+",$"+rankCol+"$"+start+":$"+rankCol+"$"+end+",0)",value="INDEX($"+valCol+"$"+start+":$"+valCol+"$"+end+","+idx+")";
-        formula(r,labelCol,"IFERROR(IF("+value+">0,INDEX($A$"+start+":$A$"+end+","+idx+"),\"\"),\"\")",pick?.[key]>0?pick.v:"");
-        formula(r,outCol,"IFERROR("+value+",0)",pick?.[key]||0,key==="c");
-      }
+    const included=data.filter(x=>bucket(x)>0);
+    const count=(role,k)=>included.filter(x=>(!role||x.funcao===role)&&(!k||bucket(x)===k)).length;
+    const stats=roles.map((name,i)=>({name,i,n:count(name)})).sort((a,b)=>b.n-a.n||a.i-b.i);
+    const headers=Array.from({length:7},(_,i)=>mode==="Dia"?(i===0?refText:""):mode==="Semana"?days[i]+" "+br(fromSerial(start+i)).slice(0,5):i===6?(count(null,7)?"Outras datas":""):start+i*7<next?(i+1)+"ª SEM "+br(fromSerial(start+i*7)).slice(0,5):"");
+    m.columns=[{width:39},...Array.from({length:7},()=>({width:11})),{width:13},{width:3},...Array.from({length:8},()=>({width:10}))];
+    // A:I matrix; K:R charts. The reference date drives both week and month.
+    m.getRow(1).height=36;m.getRow(2).height=23;m.getRow(3).height=9;
+    merge(1,1,18,"COCO BAMBU RECREIO  |  QUANTIDADE DE REFORÇOS POR FUNÇÃO",{bg:color.brown,fg:color.white,size:22,bold:true,align:"center"});
+    merge(2,1,18,"MÉTRICAS OPERACIONAIS  •  DOBRAS  /  FOLGAS  /  FREELANCES  /  ESTAFF",{bg:color.brown,fg:color.gold,size:12,align:"center"});
+    const filters=[
+      {cols:[1,1],label:"PERÍODO",value:mode,options:["Dia","Semana","Mês"],list:"P"},
+      {cols:[2,4],label:"DATA DE REFERÊNCIA",value:refText,options:refs.map(n=>br(fromSerial(n))),list:"Q"},
+      {cols:[5,7],label:"CATEGORIA",value:"Todas",options:["Todas",...Object.values(cats)],list:"R"},
+      {cols:[8,11],label:"SETOR",value:"Todos",options:["Todos",...sectors],list:"S"},
+      {cols:[12,18],label:"FUNÇÃO",value:"Todas",options:["Todas",...roles],list:"T"}
+    ];
+    m.getRow(4).height=19;m.getRow(5).height=29;
+    for(const [i,f] of filters.entries()){
+      const [a,z]=f.cols;const style={bg:color.cream,fg:color.brown,bold:true,align:"center",size:10};
+      if(a===z)cell(4,a,f.label,style);else merge(4,a,z,f.label,style);
+      const style2={bg:color.goldPale,bold:true,align:"center",size:13};
+      const c=a===z?cell(5,a,f.value,style2):merge(5,a,z,f.value,style2);
+      f.options.forEach((v,j)=>base.getCell(f.list+(j+2)).value=v);
+      const name="METRICAS_LISTA_"+i;
+      excel.definedNames.add(b+"$"+f.list+"$2:$"+f.list+"$"+(f.options.length+1),name);
+      c.dataValidation={type:"list",allowBlank:false,formulae:[name],showErrorMessage:true,errorStyle:"stop",errorTitle:"Filtro inválido",error:"Escolha uma opção da lista."};
     }
-    for(let c=13;c<=18;c++)m.getColumn(c).hidden=true;
-    m.pageSetup={orientation:"landscape",paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
-    const read=(rows,filter)=>rows.map(v=>{const a=data.filter(x=>filter(x,v));return [a.length,sum(a)]});
-    const catValues=read(cats,(x,v)=>x.categoria===v),dayValues=read(weekdays,(x,v)=>x.dia===v),weekValues=read(weeks,(x,v)=>x.semana===v);
-    const chart=(title,kind,labelRef,valueRef,labels,values,money,anchor,color)=>({title,kind,labelRef,valueRef,labels,values,money,anchor,color});
-    return {sheetId:m.id,charts:[
-      chart("Custo por categoria","col","A13:A16","C13:C16",cats,catValues.map(x=>x[1]),true,[0,21,6,36],"994600"),
-      chart("Quantidade por categoria","col","A13:A16","B13:B16",cats,catValues.map(x=>x[0]),false,[6,21,12,36],"BB792B"),
-      chart("Funções com maior quantidade","bar","O2:O"+(top+1),"P2:P"+(top+1),qr.slice(0,top).map(x=>x.v),qr.slice(0,top).map(x=>x.q),false,[0,37,6,52],"BB792B"),
-      chart("Funções com maior custo","bar","Q2:Q"+(top+1),"R2:R"+(top+1),cr.slice(0,top).map(x=>x.v),cr.slice(0,top).map(x=>x.c),true,[6,37,12,52],"994600"),
-      chart("Quantidade por dia da semana","col","E13:E"+(12+weekdays.length),"F13:F"+(12+weekdays.length),weekdays,dayValues.map(x=>x[0]),false,[0,53,6,66],"BB792B"),
-      chart("Custo por semana","col","A"+ws+":A"+we,"C"+ws+":C"+we,weeks.map(labelSemana),weekValues.map(x=>x[1]),true,[6,53,12,66],"994600")
-    ]};
+    refs.forEach((v,i)=>base.getCell("U"+(i+2)).value=v);
+    // Lookup avoids locale-dependent DATEVALUE parsing.
+    base.getCell("W2").value=F("IFERROR(INDEX($U$2:$U$"+(refs.length+1)+",MATCH("+q+"$B$5,$Q$2:$Q$"+(refs.length+1)+",0)),"+reference+")",reference);
+    base.getCell("W3").value=F("DATE(YEAR(W2),MONTH(W2),1)",month);
+    base.getCell("W4").value=F("DATE(YEAR(W2),MONTH(W2)+1,1)",next);
+    base.getCell("W5").value=F('IF('+q+'$A$5="Dia",W2,IF('+q+'$A$5="Semana",W2-WEEKDAY(W2,2)+1,W3-WEEKDAY(W3,2)+1))',start);
+    base.getCell("W6").value=F('IF('+q+'$A$5="Dia",1,IF('+q+'$A$5="Semana",7,ROUNDUP((W4-W5)/7,0)))',mode==="Dia"?1:mode==="Semana"?7:Math.ceil((next-start)/7));
+    ["Categoria","Função","Setor","Data do serviço","Competência","Incluído","Faixa"].forEach((t,i)=>base.getCell(1,i+1).value=t);
+    data.forEach((x,i)=>{
+      const r=i+2,n=bucket(x);
+      [x.categoria,x.funcao,x.setor,x.dia,serial(x.competencia)].forEach((v,j)=>base.getCell(r,j+1).value=v);
+      base.getCell("F"+r).value=F('IF(AND(OR('+q+'$E$5="Todas",A'+r+'='+q+'$E$5),OR('+q+'$H$5="Todos",C'+r+'='+q+'$H$5),OR('+q+'$L$5="Todas",B'+r+'='+q+'$L$5)),IF('+q+'$A$5="Mês",IF(AND(E'+r+'>=$W$3,E'+r+'<$W$4),1,0),IF(AND(D'+r+'>0,D'+r+'>=$W$5,D'+r+'<$W$5+$W$6),1,0)),0)',n?1:0);
+      base.getCell("G"+r).value=F('IF(F'+r+'=0,0,IF('+q+'$A$5="Mês",IF(AND(D'+r+'>=$W$5,D'+r+'<$W$5+7*$W$6),INT((D'+r+'-$W$5)/7)+1,7),D'+r+'-$W$5+1))',n);
+    });
+    // Exact match for role strings containing Excel wildcard symbols.
+    const exact=s=>'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE('+s+',"~","~~"),"*","~*"),"?","~?")';
+    const cnt=(role,k)=>"COUNTIFS("+range("F")+",1"+(role?","+range("B")+","+exact(role):"")+(k?","+range("G")+","+k:"")+")";
+    roles.forEach((name,i)=>{
+      const r=i+2;base.getCell("J"+r).value=name;
+      base.getCell("K"+r).value=F(cnt("J"+r),count(name));
+      base.getCell("L"+r).value=F("RANK(K"+r+",$K$2:$K$"+roleEnd+",0)+COUNTIF($K$2:K"+r+",K"+r+")-1",stats.findIndex(x=>x.name===name)+1);
+    });
+    m.getRow(6).height=21;
+    merge(6,1,18,F('IF(A5="Dia","Dia: "&B5,IF(A5="Semana","Semana: "&TEXT('+b+'$W$5,"dd/mm/yyyy")&" a "&TEXT('+b+'$W$5+6,"dd/mm/yyyy"),"Mês: "&TEXT('+b+'$W$3,"mm/yyyy")))&"  |  Selecione o período, a referência e os filtros acima."', (mode==="Dia"?"Dia: "+refText:mode==="Semana"?"Semana: "+br(fromSerial(start))+" a "+br(fromSerial(start+6)):"Mês: "+fromSerial(month).slice(5,7)+"/"+fromSerial(month).slice(0,4))+"  |  Selecione o período, a referência e os filtros acima."),{fg:color.muted,size:11,align:"center"});
+    m.getRow(7).height=8;m.getRow(8).height=27;
+    merge(8,1,9,F('"DETALHAMENTO POR FUNÇÃO  —  "&UPPER(E5)',"DETALHAMENTO POR FUNÇÃO  —  TODAS"),{bg:color.brown,fg:color.white,bold:true,size:14,indent:1});
+    merge(8,11,18,"REFORÇOS POR PERÍODO E FUNÇÃO",{bg:color.brown,fg:color.white,bold:true,size:14,indent:1});
+    m.getRow(9).height=34;
+    cell(9,1,"FUNÇÃO",{bg:color.cream,bold:true,indent:1});
+    const w=b+"$W$";
+    for(let i=0;i<7;i++){
+      const k=i+1,formula='IF($A$5="Dia",'+(i===0?'$B$5':'""')+',IF($A$5="Semana","'+days[i]+' "&TEXT('+w+'5+'+i+',"dd/mm"),'+(i===6?'IF('+cnt(null,7)+'>0,"Outras datas","")':'IF('+k+'<='+w+'6,"'+k+'ª SEM "&TEXT('+w+'5+'+(i*7)+',"dd/mm"),"")')+'))';
+      cell(9,i+2,F(formula,headers[i]),{bg:color.cream,bold:true,align:"center",size:11,wrap:true});
+    }
+    cell(9,9,"TOTAL",{bg:color.gold,bold:true,align:"center"});
+    const first=10,end=first+Math.max(1,roles.length)-1,total=end+1;
+    const col=i=>"BCDEFGH"[i];
+    for(let r=first;r<=end;r++){
+      const s=stats[r-first],has=s?.n>0,rank=r-first+1;
+      const idx='MATCH('+rank+','+rr("L")+',0)';
+      const label='IFERROR(IF(INDEX('+rr("K")+','+idx+')>0,INDEX('+rr("J")+','+idx+'),""),"")';
+      m.getRow(r).height=Math.max(24,roles.some(v=>v.length>37)?34:24);
+      cell(r,1,F(label,has?s.name:""),{bold:true,indent:1,wrap:true,bg:r%2?color.white:"FFFAF8F5"});
+      for(let i=0;i<7;i++){
+        const f='IF(OR($A'+r+'="",'+col(i)+'$9=""),"",'+cnt("$A"+r,i+1)+')';
+        cell(r,i+2,F(f,has&&headers[i]?count(s.name,i+1):""),{align:"center",size:13,bold:true,num:"0"});
+      }
+      cell(r,9,F('IF(A'+r+'="","",SUM(B'+r+':H'+r+'))',has?s.n:""),{bg:color.goldPale,bold:true,align:"center",size:14,num:"0"});
+    }
+    m.getRow(total).height=30;
+    cell(total,1,"TOTAL",{bg:color.gold,bold:true,indent:1,size:13});
+    for(let i=0;i<7;i++)cell(total,i+2,F('IF('+col(i)+'9="","",SUM('+col(i)+first+':'+col(i)+end+'))',headers[i]?count(null,i+1):""),{bg:color.tealPale,bold:true,align:"center",size:14,num:"0"});
+    cell(total,9,F("SUM(I"+first+":I"+end+")",included.length),{bg:color.gold,bold:true,align:"center",size:16,num:"0"});
+    // Positive counts acquire progressively darker teal. No worksheet gridlines.
+    if(typeof m.addConditionalFormatting==="function"){
+      const ref="B"+first+":H"+end;
+      m.addConditionalFormatting({ref,rules:[
+        {type:"expression",priority:1,stopIfTrue:true,formulae:["AND(ISNUMBER(B"+first+"),B"+first+">=MAX($B$"+first+":$H$"+end+")*0.75,B"+first+">0)"],style:{fill:{type:"pattern",pattern:"solid",bgColor:{argb:"FF007E83"}},font:{color:{argb:color.white},bold:true}}},
+        {type:"expression",priority:2,stopIfTrue:true,formulae:["AND(ISNUMBER(B"+first+"),B"+first+">0,B"+first+">=MAX($B$"+first+":$H$"+end+")*0.35)"],style:{fill:{type:"pattern",pattern:"solid",bgColor:{argb:"FF8CD0CE"}}}},
+        {type:"expression",priority:3,stopIfTrue:true,formulae:["AND(ISNUMBER(B"+first+"),B"+first+">0)"],style:{fill:{type:"pattern",pattern:"solid",bgColor:{argb:"FFD3EEEC"}}}},
+        {type:"expression",priority:4,formulae:["AND(ISNUMBER(B"+first+"),B"+first+"=0)"],style:{fill:{type:"pattern",pattern:"solid",bgColor:{argb:"FFF2F8F7"}}}}
+      ]});
+    }
+    const chartBottom=Math.max(24,Math.min(total,32));
+    const note=Math.max(total+2,chartBottom+2);
+    merge(note,1,18,"1 lançamento = 1 reforço/diária. Gráfico: cinco funções com maior quantidade; tabela: todas as funções do filtro.",{fg:color.muted,size:11,indent:1});
+    merge(note+1,1,18,"ESTAFF: mês de competência pelo fim do fechamento; semana e dia pela data do serviço. Dados limitados ao arquivo exportado.",{fg:color.muted,size:10,indent:1});
+    if(sectors.length===1&&sectors[0]==="SEM SETOR CADASTRADO")merge(note+2,1,18,"Setor não informado na base exportada. Use a função para detalhar os reforços.",{fg:color.muted,size:10,indent:1});
+    const maxSize=Math.max(1,Math.min(5,roles.length)),palette=["007E83","C66A32","D9A42E","526D88","8C615A"];
+    // Chart data references the matrix directly; Excel recalculates it after every filter.
+    const chart={title:"Cinco funções com maior quantidade",kind:"col",labelRef:"B9:H9",labels:headers,
+      series:Array.from({length:maxSize},(_,i)=>({name:stats[i]?.n?stats[i].name:"",nameRef:"A"+(first+i),valueRef:"B"+(first+i)+":H"+(first+i),values:headers.map((h,j)=>stats[i]?.n&&h?count(stats[i].name,j+1):null),color:palette[i]})),
+      anchor:[10,9,18,chartBottom]};
+    m.pageSetup={orientation:"landscape",paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,showGridLines:false};
+    return {sheetId:m.id,charts:[chart]};
   }
   const esc=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
   const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -145,11 +165,12 @@
   const abs=s=>s.replace(/([A-Z]+)([0-9]+)/g,"$$$1$$$2");
   const ref=s=>esc("'MÉTRICAS'!"+abs(s));
   function chartXml(o){
-    const labelCache=o.labels.map((v,i)=>'<c:pt idx="'+i+'"><c:v>'+esc(v)+'</c:v></c:pt>').join("");
-    const valueCache=o.values.map((v,i)=>'<c:pt idx="'+i+'"><c:v>'+Number(v||0)+'</c:v></c:pt>').join("");
-    const n=Math.max(o.labels.length,o.values.length),ax=100001,ay=100002;
-    const numFmt=o.money?'"R$" #,##0':'0',horizontal=o.kind==="bar";
-    return xml+'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="'+rNS+'"><c:lang val="pt-BR"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="pt-BR" sz="1200" b="1"/><a:t>'+esc(o.title)+'</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="'+o.kind+'"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:spPr><a:solidFill><a:srgbClr val="'+o.color+'"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:cat><c:strRef><c:f>'+ref(o.labelRef)+'</c:f><c:strCache><c:ptCount val="'+n+'"/>'+labelCache+'</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>'+ref(o.valueRef)+'</c:f><c:numCache><c:formatCode>'+esc(numFmt)+'</c:formatCode><c:ptCount val="'+n+'"/>'+valueCache+'</c:numCache></c:numRef></c:val></c:ser><c:gapWidth val="70"/><c:axId val="'+ax+'"/><c:axId val="'+ay+'"/></c:barChart><c:catAx><c:axId val="'+ax+'"/><c:scaling><c:orientation val="'+(horizontal?"maxMin":"minMax")+'"/></c:scaling><c:delete val="0"/><c:axPos val="'+(horizontal?"l":"b")+'"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="'+ay+'"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="'+ay+'"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="0"/><c:axPos val="'+(horizontal?"b":"l")+'"/><c:majorGridlines/><c:numFmt formatCode="'+esc(numFmt)+'" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="'+ax+'"/><c:crosses val="'+(horizontal?"max":"autoZero")+'"/><c:crossBetween val="between"/></c:valAx></c:plotArea><c:plotVisOnly val="0"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart></c:chartSpace>';
+    const labels=o.labels.map((v,i)=>v?'<c:pt idx="'+i+'"><c:v>'+esc(v)+'</c:v></c:pt>':"").join("");
+    const series=o.series.map((s,i)=>{
+      const vals=s.values.map((v,j)=>v===null?"":'<c:pt idx="'+j+'"><c:v>'+Number(v)+'</c:v></c:pt>').join("");
+      return '<c:ser><c:idx val="'+i+'"/><c:order val="'+i+'"/><c:tx><c:strRef><c:f>'+ref(s.nameRef)+'</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>'+esc(s.name)+'</c:v></c:pt></c:strCache></c:strRef></c:tx><c:spPr><a:solidFill><a:srgbClr val="'+s.color+'"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:cat><c:strRef><c:f>'+ref(o.labelRef)+'</c:f><c:strCache><c:ptCount val="'+o.labels.length+'"/>'+labels+'</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>'+ref(s.valueRef)+'</c:f><c:numCache><c:formatCode>0</c:formatCode><c:ptCount val="'+s.values.length+'"/>'+vals+'</c:numCache></c:numRef></c:val></c:ser>';
+    }).join("");
+    return xml+'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="'+rNS+'"><c:lang val="pt-BR"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="pt-BR" sz="1200" b="1"/><a:t>'+esc(o.title)+'</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'+series+'<c:gapWidth val="75"/><c:overlap val="0"/><c:axId val="100001"/><c:axId val="100002"/></c:barChart><c:catAx><c:axId val="100001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="100002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="100002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E8E2DA"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="100001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="0"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:solidFill><a:srgbClr val="E9E1D8"/></a:solidFill></a:ln></c:spPr></c:chartSpace>';
   }
   async function inserirGraficos(buffer,info,Zip){
     if(!Zip)throw Error("Biblioteca dos gráficos não carregada. Atualize a página.");
