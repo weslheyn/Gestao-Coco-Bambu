@@ -38,3 +38,13 @@ Financeiro: A = pessoas * valor individual + taxa sobre base; excedentes = quant
 3. Implementar adaptador autenticado de leitura e escrita individual com controle de concorrência, sem set de coleção inteira. Definir se o banco continuará Firebase ou será migrado via staging Supabase; não mudar silenciosamente.
 4. Testar permissões, filtros, datas, cálculo em centavos, concorrência, perdas, Forms, recuperação, CSV, desktop e celular. Verificar calendário e estados do funil.
 5. Somente com autorização: adicionar entrada Eventos ao menu principal, fazer merge e publicar. O módulo antigo permanece ativo até validação.
+
+
+## Prévia premium v2 — 27/12/2026
+- Identidade comum às nove áreas: espresso #2D1B12, cobre #B87936, dourado #D4AC67, off-white #F7F5F1; tema escuro, filtros e navegação responsiva.
+- Funil com 11 etapas originais, cartões completos/compactos, Kanban/lista, salão, turno, convidado, valor, responsável, prazo de retorno, painel de detalhes, histórico e movimentações. WhatsApp é uma simulação sem envio.
+- Salões preservados conforme cadastro original: Salão Vasto, Salão Barra, Salão Beira Mar, Varanda, Salão Barra + Beira Mar + Varanda e A definir. Disponibilidade verifica coincidência de data, turno e espaço, inclusive composição de salões; é um alerta, não bloqueio nem reserva confirmada. Não considera capacidade ou sobreposição por hora.
+- Previsão de receita ponderada por probabilidades ilustrativas por etapa (10%, 25%, 35%, 45%, 55%, 65%, 80%, 90%, 95% para as etapas abertas); não representa calibração histórica.
+- Funil, Calendário, Vendas e Dashboard usam o mesmo estado local; 16 oportunidades fictícias, armazenamento isolado, nenhum acesso Firebase/Supabase de produção. Catálogo de 12 pacotes original inalterado.
+- Teste automatizado: `node modules/eventos/tests/preview.test.cjs` (Node, DOM simulado); valida nove renderizações, etapas, pacotes, filtros, movimentação/persistência, histórico, follow-up, disponibilidade, cálculos financeiros, previsão, WhatsApp simulado e tema. `node --check modules/eventos/eventos.js` valida sintaxe.
+- Limitação: o navegador de teste local não tinha binário Chromium instalado. A validação visual real e gestos drag-and-drop nativos/touch ainda exigem revisão em navegador. A prévia HTML é navegável localmente; não é uma publicação.

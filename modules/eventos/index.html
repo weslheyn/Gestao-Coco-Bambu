@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
-<meta name="theme-color" content="#173d32">
+<meta name="theme-color" content="#2D1B12">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 
 <title>Gestão Coco Bambu</title>
-<link rel="stylesheet" href="eventos.css?v=preview1">
+<link rel="stylesheet" href="eventos.css?v=preview2">
 
 
 </head>
@@ -18,8 +18,8 @@
 <button class="mobile-menu-fixed" aria-label="Abrir menu" onclick="document.body.classList.toggle('menu-open')"><span></span><span></span><span></span></button>
 <div class="event-shell">
   <aside class="desktop-sidebar">
-    <div class="side-logo"><strong>COCO BAMBU</strong><small>EVENTOS</small></div>
-    <nav class="side-menu">
+    <div class="side-logo"><strong>COCO BAMBU</strong><small>GESTÃO · EVENTOS</small></div>
+    <div class="unit-label"><small>UNIDADE</small><strong>Coco Bambu Recreio</strong></div><nav class="side-menu">
       <button class="nav-link active" data-tab="dashboard" onclick="EVENTOS.tab('dashboard')"><span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></span><span>Dashboard</span></button>
       <button class="nav-link" data-tab="funil" onclick="EVENTOS.tab('funil')"><span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8L4 5z"/></svg></span><span>Funil</span></button>
       <button class="nav-link" data-tab="calendario" onclick="EVENTOS.tab('calendario')"><span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg></span><span>Calendário</span></button>
@@ -35,12 +35,12 @@
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <button class="mobile-menu" onclick="document.body.classList.toggle('menu-open')">☰</button>
-        <button class="back" onclick="location.href='../../index.html'">‹</button>
+        <button class="menu-toggle" title="Recolher ou abrir menu" aria-label="Alternar menu" onclick="EVENTOS.toggleSidebar()">☰</button>
+        
         <div class="logo logo-premium">CB</div>
         <div><h1>Eventos</h1><p>Gestão Coco Bambu</p></div>
       </div>
-      <div class="top-actions">
+      <div class="top-actions"><button class="icon-btn theme-toggle" onclick="EVENTOS.toggleTheme()" title="Alternar claro e escuro" aria-label="Alternar tema">◐</button>
         <button class="icon-btn" title="Filtros" onclick="EVENTOS.toggleFilters()"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
         
         <button class="icon-btn" title="Configurações" onclick="EVENTOS.toggleConfig()"><svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5z"></path><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 0 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1A2 2 0 0 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 0 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></button>
@@ -66,12 +66,18 @@
       <nav class="tabs" id="tabs"></nav>
 
       <div class="filters" id="filtersPanel">
-        <input class="field" id="q" placeholder="Buscar cliente, pacote, telefone ou observação...">
+        <input class="field" aria-label="Pesquisar eventos" id="q" placeholder="Buscar cliente, pacote, telefone ou observação...">
         <select class="field" id="ano"><option value="">Todos os anos</option><option>2026</option><option>2027</option></select>
         <select class="field" id="status"><option value="">Todos status</option></select>
         <select class="field" id="turno"><option value="">Todos turnos</option><option>Almoço</option><option>Jantar</option><option>Ambos</option><option>A definir</option></select>
         <select class="field" id="pacote"><option value="">Todos pacotes</option></select>
         <select class="field" id="mes"><option value="">Todos meses</option></select>
+        <select class="field" id="filterSalao" aria-label="Salão"></select>
+        <select class="field" id="filterTipo" aria-label="Tipo de evento"></select>
+        <select class="field" id="filterResp" aria-label="Responsável"></select>
+        <label class="date-filter">De <input class="field" type="date" id="filterInicio" aria-label="Data inicial"></label>
+        <label class="date-filter">Até <input class="field" type="date" id="filterFim" aria-label="Data final"></label>
+        <button class="btn alt" onclick="['q','ano','status','turno','pacote','mes','filterSalao','filterTipo','filterResp','filterInicio','filterFim'].forEach(id=>{const e=document.getElementById(id);e.value='';});document.getElementById('q').dispatchEvent(new Event('input'))">Limpar filtros</button>
       </div>
 
       <section id="dashboard" class="section active"></section>
@@ -106,6 +112,7 @@
 
 
 
+<div id="drawer" class="drawer-overlay" aria-hidden="true"><button class="drawer-backdrop" aria-label="Fechar detalhes" onclick="EVENTOS.closeDrawer()"></button><aside class="client-drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle"><header><div><small>OPORTUNIDADE</small><h2 id="drawerTitle" tabindex="-1">Cliente</h2></div><button class="close" onclick="EVENTOS.closeDrawer()" aria-label="Fechar">×</button></header><div id="drawerBody" class="drawer-body"></div><footer><button class="btn alt" onclick="EVENTOS.drawerWhats()">WhatsApp · teste</button><button class="btn" onclick="EVENTOS.editDrawer()">Editar oportunidade</button></footer></aside></div>
 <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-box"><div class="modal-head"><h2 id="modalTitle">Evento</h2><button class="close" onclick="EVENTOS.closeModal()">×</button></div><div id="modalBody"></div></div></div>
 <div id="toast" class="toast" role="status"></div>
 
@@ -113,7 +120,8 @@
 
 <script src="eventos-seed.js?v=101"></script>
 
-<script src="eventos.js?v=preview1"></script>
+<script src="eventos.js?v=preview2"></script>
 
 </body>
 </html>
+
