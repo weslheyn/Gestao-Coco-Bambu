@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+<meta name="theme-color" content="#173d32">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+
+<title>Gestão Coco Bambu</title>
+<link rel="stylesheet" href="eventos.css?v=preview1">
+
+
+</head>
+<body>
+<button class="mobile-menu-fixed" aria-label="Abrir menu" onclick="document.body.classList.toggle('menu-open')"><span></span><span></span><span></span></button>
+<div class="event-shell">
+  <aside class="desktop-sidebar">
+    <div class="side-logo"><strong>COCO BAMBU</strong><small>EVENTOS</small></div>
+    <nav class="side-menu">
+      <button class="nav-link active" data-tab="dashboard" onclick="EVENTOS.tab('dashboard')"><span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></span><span>Dashboard</span></button>
+      <button class="nav-link" data-tab="funil" onclick="EVENTOS.tab('funil')"><span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8L4 5z"/></svg></span><span>Funil</span></button>
+      <button class="nav-link" data-tab="calendario" onclick="EVENTOS.tab('calendario')"><span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg></span><span>Calendário</span></button>
+      <button class="nav-link" data-tab="vendas" onclick="EVENTOS.tab('vendas')"><span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-9"/><path d="M15 7h5v5"/><path d="M4 21h16"/></svg></span><span>Vendas</span></button>
+      <button class="nav-link" data-tab="recuperacao" onclick="EVENTOS.tab('recuperacao')"><span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M6 18H3v3"/><path d="M18 6h3V3"/></svg></span><span>Recuperação</span></button>
+      <button class="nav-link" data-tab="clientes" onclick="EVENTOS.tab('clientes')"><span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></svg></span><span>Clientes</span></button>
+      <button class="nav-link" data-tab="pacotes" onclick="EVENTOS.tab('pacotes')"><span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M4 12h16"/></svg></span><span>Pacotes</span></button>
+      <button class="nav-link nav-agenda" data-tab="agenda" onclick="EVENTOS.tab('agenda')"><span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h3"/><path d="M7 7h.01M7 11h.01M7 15h.01"/></svg></span><span>Agenda</span></button>
+      <button class="nav-link" data-tab="sheets" onclick="EVENTOS.tab('sheets')"><span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M5 20V10"/><path d="M12 20V4"/><path d="M19 20v-7"/><path d="M3 20h18"/></svg></span><span>Relatórios</span></button>
+    </nav>
+    <div class="side-user"><div class="side-avatar">CB</div><div><strong>Ambiente de testes</strong><small>Sem acesso à produção</small></div></div></aside>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <button class="mobile-menu" onclick="document.body.classList.toggle('menu-open')">☰</button>
+        <button class="back" onclick="location.href='../../index.html'">‹</button>
+        <div class="logo logo-premium">CB</div>
+        <div><h1>Eventos</h1><p>Gestão Coco Bambu</p></div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" title="Filtros" onclick="EVENTOS.toggleFilters()"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+        
+        <button class="icon-btn" title="Configurações" onclick="EVENTOS.toggleConfig()"><svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5z"></path><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 0 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1A2 2 0 0 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 0 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></button>
+        <button class="btn primary" onclick="EVENTOS.openForm()">+ Novo Evento</button>
+      </div>
+    </header>
+
+    <main><div class="preview-notice" role="status"><b>Prévia isolada</b><span>Dados fictícios e alterações locais. Não conectada ao Firebase ou Supabase.</span></div>
+      <section class="brand-hero dashboard-only"><div class="hero-copy"><h2>Visão geral dos eventos</h2><p>Resultados comerciais e próximos compromissos</p></div><button class="btn alt" onclick="EVENTOS.toggleFilters()">Filtros</button></section>
+
+      <section class="hero hero-week dashboard-only">
+        <div class="hero-side top-kpis">
+          <div class="mini highlight"><span>Visão comercial</span><b id="heroTotal">R$ 0</b><small>Total estimado no filtro atual</small></div>
+          <div class="mini"><span>Eventos</span><b id="heroEventos">0</b><small>Total de eventos</small></div>
+          <div class="mini green"><span>Almoço</span><b id="heroAlmoco">R$ 0</b><small>Turno almoço</small></div>
+          <div class="mini blue"><span>Jantar</span><b id="heroJantar">R$ 0</b><small>Turno jantar</small></div>
+          <div class="mini purple"><span>Ticket médio</span><b id="heroTicket">R$ 0</b><small>Por evento</small></div>
+          <div class="mini green"><span>Conversão</span><b id="heroConv">0%</b><small>Fechados / total</small></div>
+          <div class="mini red"><span>Gorjeta</span><b id="heroGorjeta">R$ 0</b><small>Campo por evento</small></div>
+        </div>
+      </section>
+
+      <nav class="tabs" id="tabs"></nav>
+
+      <div class="filters" id="filtersPanel">
+        <input class="field" id="q" placeholder="Buscar cliente, pacote, telefone ou observação...">
+        <select class="field" id="ano"><option value="">Todos os anos</option><option>2026</option><option>2027</option></select>
+        <select class="field" id="status"><option value="">Todos status</option></select>
+        <select class="field" id="turno"><option value="">Todos turnos</option><option>Almoço</option><option>Jantar</option><option>Ambos</option><option>A definir</option></select>
+        <select class="field" id="pacote"><option value="">Todos pacotes</option></select>
+        <select class="field" id="mes"><option value="">Todos meses</option></select>
+      </div>
+
+      <section id="dashboard" class="section active"></section>
+      <section id="funil" class="section"></section>
+      <section id="calendario" class="section"></section>
+      <section id="vendas" class="section"></section>
+      <section id="recuperacao" class="section"></section>
+      <section id="clientes" class="section"></section>
+      <section id="pacotes" class="section"></section>
+      <section id="agenda" class="section"></section>
+      <section id="sheets" class="section"></section>
+    </main>
+  </div>
+</div>
+
+<nav class="bottom-nav">
+  <button class="bottom-link active" data-tab="dashboard" onclick="EVENTOS.tab('dashboard')">🏠<span>Dashboard</span></button>
+  <button class="bottom-link" data-tab="funil" onclick="EVENTOS.tab('funil')">⚱️<span>Funil</span></button>
+  <button class="bottom-link" data-tab="calendario" onclick="EVENTOS.tab('calendario')">📅<span>Calendário</span></button>
+  <button class="bottom-link" data-tab="vendas" onclick="EVENTOS.tab('vendas')">📈<span>Vendas</span></button>
+  <button class="bottom-link" data-tab="recuperacao" onclick="EVENTOS.tab('recuperacao')">•••<span>Mais</span></button>
+</nav>
+
+<div id="configPanel" class="sheet-panel" aria-hidden="true">
+  <div class="sheet-card">
+    <div class="sheet-head"><h3>Configurações</h3><button class="close mini-close" onclick="EVENTOS.toggleConfig(false)">×</button></div>
+    <button class="menu-action" onclick="EVENTOS.exportCSV();EVENTOS.toggleConfig(false)">Exportar CSV</button>
+    
+    <button class="menu-action" onclick="EVENTOS.resetPreview()">Restaurar dados fictícios</button>
+  </div>
+</div>
+
+
+
+<div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-box"><div class="modal-head"><h2 id="modalTitle">Evento</h2><button class="close" onclick="EVENTOS.closeModal()">×</button></div><div id="modalBody"></div></div></div>
+<div id="toast" class="toast" role="status"></div>
+
+
+
+<script src="eventos-seed.js?v=101"></script>
+
+<script src="eventos.js?v=preview1"></script>
+
+</body>
+</html>

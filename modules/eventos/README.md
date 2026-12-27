@@ -1,0 +1,40 @@
+# Eventos — migração segura / prévia 1
+
+**Não publicar nem mesclar antes de aprovação.** Esta branch adiciona somente `modules/eventos/`. Nenhum arquivo do Caixa, core ou banco de produção é modificado. A prévia não usa credenciais, SDKs, chamadas de rede, Webhooks, Firebase, Supabase, DocSales ou Sheets. Abra `index.html` localmente (por servidor HTTP estático); dados fictícios são inicializados no primeiro acesso, e os testes usam chaves de localStorage com prefixo `cb_eventos_preview_`. Não inserir dados reais. A opção Restaurar dados fictícios remove apenas as chaves explicitamente listadas desta prévia.
+
+## Levantamento
+Fonte: domínio https://gestaococobambu.com.br/eventos.html, inspecionado no navegador em 27/12/2026. Repositório confirmado por CNAME: weslheyn/escala-garcons, branch main. HTML v101 (blob 475f8a5fc9a6bcce7216ef4371e05beea99f68b4), JS (934d3d8f15a81784eaade79849ed8d799023ed90), CSS (e7dfd59039b06911cefa6758d3ac600a811cd72f), Firebase (700a7414d89ace90e24b0d2da3be1ce3e8642ace), catálogo (202a3613db1806aacfb40319d2e60d8f28968743).
+Destino: weslheyn/Gestao-Coco-Bambu, módulo Caixa tem Supabase/auth; Eventos antigo usa Firebase Realtime Database compat 10.12.0, sem correspondência automática de tabelas Supabase.
+
+| Área | Regras verificadas / prévia |
+|---|---|
+| Dashboard | Total estimado, gorjeta, almoço/jantar, ticket, conversão = fechado + realizado / total, semana, salão, pacote, dia, turno, status, meta. Corrigido o acréscimo fictício de R$1 para registros de valor zero e distribuição por salão por contagem. |
+| Funil | Lead, Proposta enviada, Visita do espaço, Negociação 1/2, Reunião de alinhamento, Contrato enviado, Assinatura cliente/diretoria, Fechado, Realizado. Ordenação por recência, leads Forms priorizados, histórico de movimentações, arrastar nativo e touch. |
+| Calendário | Mês, semana, dia, filtros e acesso ao evento. |
+| Vendas | Data, horário, cliente, status, turno, pessoas, pacote, total, gorjeta. |
+| Recuperação | Recuperação, Sem resposta, Cancelado, Perdido, Perdido/Cancelado; Recuperado retorna à Proposta enviada. WhatsApp desativado na prévia. |
+| Clientes | Histórico derivado e cadastro independente com nome, contato, CPF/CNPJ, razão social, origem, data, pessoas, tags, observações e evento associado. Evento manual exige cliente cadastrado. |
+| Pacotes | 12 pacotes reais de catálogo original, mínimo, duração, preço semana/fim de semana e taxa. |
+| Agenda | Atividades, responsável, tipo, status, visibilidade pessoal/compartilhado; persistência local no original. Compartilhamento entre dispositivos não demonstrado no código. |
+| Relatórios | CSV; integração Forms/Sheets existe no sistema original, mas o Apps Script citado não foi encontrado na árvore atual. Não simular sincronização. |
+
+### Dados e integrações
+Firebase `eventos_premium/eventos/{id}`: registros de eventos, datas, cliente, telefone, origem, unidade, tipo, turno, status, pacote, observações, timestamps, diretorias, contrato base/serviço/total, excedentes, extras dinâmicos, gorjeta e valor estimado/total.
+Firebase `clientes_cadastro/{id}`: cadastro de clientes, dados fiscais e vínculo eventoId. Agenda, responsáveis e meta persistem localmente; catálogo definido no JS, sem dados reais de eventos embutidos.
+Google Forms: status, origem, prioridade e deduplicação por telefone/email/data/tipo observados; implantação e regras do script externo ainda precisam de acesso ao Apps Script/Forms. O código de Eventos acompanha situação contratual e diretores; não foi localizada chamada de assinatura DocSales no módulo. Não confundir acompanhamento com geração automática.
+Financeiro: A = pessoas * valor individual + taxa sobre base; excedentes = quantidade * valor individual + taxa; extras = soma de consumos + taxa; gorjeta = soma das três taxas; total = soma dos três subtotais com taxas. Mantidos campos e valores do catálogo. Não converter históricos por recalcular sem validação.
+
+### Riscos do legado
+- `saveAll` usa set na coleção completa, inclusive fallback ao falhar update; não transportar para operação de produção.
+- Código original limpa caches, registra/desregistra service workers e remove chaves genéricas de armazenamento; removidos nesta prévia para proteger outros módulos.
+- Patch 101 do histórico de clientes alterava apenas linhas visuais/registro local paralelo; removido. Editar cadastro real usa as ações de cadastro existentes.
+- Dados fiscais e contatos são sensíveis; autenticação e regras Firebase e RLS precisam ser verificadas antes de acesso real. Não foram inspecionadas as regras de produção.
+- Renderização usa templates legados; revisar escaping de todos os campos, IDs, exportação CSV e acesso antes de conectar registros reais. Não usar dados reais nesta prévia.
+- Integrações e dados reais não migrados. Não houve teste de gravação em produção.
+
+## Próxima etapa após aprovação da interface
+1. Identificar autorização real, regras Firebase, proprietário do Apps Script e confirmação do fluxo Forms/Sheets. Backup imutável e contagem por ID/status sem copiar PII em Git.
+2. Validar leitura em ambiente de homologação autorizado, com autenticação e mocks. Comparar IDs, campos, valores, históricos, clientes vinculados e catálogo. Não deduplicar registros de produção sem revisão.
+3. Implementar adaptador autenticado de leitura e escrita individual com controle de concorrência, sem set de coleção inteira. Definir se o banco continuará Firebase ou será migrado via staging Supabase; não mudar silenciosamente.
+4. Testar permissões, filtros, datas, cálculo em centavos, concorrência, perdas, Forms, recuperação, CSV, desktop e celular. Verificar calendário e estados do funil.
+5. Somente com autorização: adicionar entrada Eventos ao menu principal, fazer merge e publicar. O módulo antigo permanece ativo até validação.
