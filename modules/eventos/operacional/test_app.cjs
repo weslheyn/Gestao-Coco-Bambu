@@ -14,3 +14,10 @@ assert(RECOVERY.includes('Cancelado'));
 assert.deepEqual(otpRequestBody(' gerente@example.invalid '),{email:'gerente@example.invalid',create_user:false});
 assert(isAuthOrigin({protocol:'http:',hostname:'127.0.0.1'}));assert(isAuthOrigin({protocol:'https:',hostname:'demo.invalid'}));assert(!isAuthOrigin({protocol:'http:',hostname:'demo.invalid'}));assert.equal(dateLabel('2027-01-02'),'02/01/2027');
 console.log('PASS: 11 etapas, nove áreas, filtros, cálculo sem duplicidade, CSV seguro, patch sem alteração de unidade/ID.');
+
+const {roomAvailability,validDate}=require('./app.js');
+const q={scope:'barra',event_date:'2027-01-02',room:'Salão Barra',shift:'Almoço'};
+const mk=(over={})=>({id:'a',kind:'funil',scope:'barra',event_date:q.event_date,room:q.room,shift:q.shift,stage:'Fechado',...over});
+const state=(r,query=q)=>roomAvailability(r,query).state;
+assert.equal(state([]),'clear');assert.equal(state([mk()]),'conflict');assert.equal(state([mk({scope:'recreio'})]),'clear');assert.equal(state([mk({shift:'Jantar'})]),'clear');assert.equal(state([mk({shift:'Ambos'})]),'conflict');assert.equal(state([mk({room:'Salão Barra + Beira Mar + Varanda'})]),'conflict');assert.equal(state([mk({room:'Salão Vasto'})]),'clear');assert.equal(state([mk({stage:'Lead'})]),'negotiation');assert.equal(state([mk({stage:'Cancelado'})]),'clear');assert.equal(state([mk({scope:'pendente'})]),'review');assert.equal(state([mk({room:'A definir'})]),'review');assert.equal(state([mk({shift:''})]),'review');assert.equal(state([mk({kind:'calendario',room:'',shift:''})]),'review');assert.equal(state([mk({kind:'cliente'})]),'clear');assert.equal(state([mk()],{...q,id:'a'}),'clear');assert.equal(state([],{...q,scope:'pendente'}),'incomplete');assert.equal(state([],{...q,event_date:'2027-02-30'}),'incomplete');assert(!validDate('2027-13-01'));assert.equal(state([mk({scope:'pendente'}),mk({id:'b'})]),'conflict');
+console.log('PASS: verificações de disponibilidade indicativa, sobreposição, dados incompletos e isolamento de unidades.');

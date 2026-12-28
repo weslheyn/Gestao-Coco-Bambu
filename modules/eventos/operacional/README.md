@@ -20,6 +20,9 @@ O bucket legado eventos-contratos-private permanece privado, vazio e sem upload 
 - Advisor de segurança: 5 INFO por RLS sem política nas tabelas privadas, esperado; elas não são liberadas ao cliente. Ver https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy
 - node test_app.cjs: passou. Valida etapas, nove áreas, filtros, cálculo sem somar calendário, CSV, patch sem modificações de identidade/unidade.
 - node ../tests/preview.test.cjs: passou na prévia fictícia anterior (DOM simulado).
-- test_browser.cjs preparado para Chromium local com API interceptada e dados fictícios. Tentativa não conseguiu iniciar o Chromium porque binário ausente; testes visuais desktop/celular e login real ainda não aprovados. Nenhum dado real inserido no teste de navegador.
+- test_browser.cjs preparado para Chromium local com API interceptada e dados fictícios. Tentativa não conseguiu iniciar o Chromium porque binário ausente; testes visuais desktop/celular executados posteriormente em prévia isolada; login real do gerente ainda pendente (ver ../docs/HOMOLOGACAO_VISUAL_2026-12-28.md). Nenhum dado real inserido no teste de navegador.
 
 Não disponibilizar publicamente antes de concluir a homologação, revisar segurança/escopo, confirmar entrega Auth e assinatura DocSales e obter autorização.
+
+## Disponibilidade dos salões
+Consulta indicativa implementada no Calendário e no formulário do Funil. Não bloqueia reservas nem presume unidade de registros pendentes. Ver ../docs/HOMOLOGACAO_DISPONIBILIDADE_2026-12-28.md.
