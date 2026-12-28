@@ -124,12 +124,12 @@ const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMon
 if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
-let token='', rows=[], contractReference=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
+let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e;};
 const button=(label,fn,cls)=>{const e=el('button',label,cls);e.type='button';e.addEventListener('click',fn);return e;};
 function notice(t){$('notice').textContent=t;}
 function loginMsg(t){$('login-msg').textContent=t;}
-function clear(){calendarMonth='';calendarDay='';requestEpoch++;token='';expiry=0;rows=[];contractReference=[];serviceOrders=[];legacyFinancials=[];links=[];contracts=[];drafts=[];linkRequests=[];canLink=false;scopes=[];$('content').replaceChildren();$('detail-content').replaceChildren();if($('detail').open)$('detail').close();$('app').hidden=true;$('logout').hidden=true;$('login').hidden=false;}
+function clear(){calendarMonth='';calendarDay='';requestEpoch++;token='';expiry=0;rows=[];serviceOrders=[];legacyFinancials=[];links=[];contracts=[];drafts=[];linkRequests=[];canLink=false;scopes=[];$('content').replaceChildren();$('detail-content').replaceChildren();if($('detail').open)$('detail').close();$('app').hidden=true;$('logout').hidden=true;$('login').hidden=false;}
 async function req(path,{method='GET',body,auth=true,headers={}}={}){
  if(!path.startsWith('/')||path.startsWith('//'))throw Error('Caminho inválido');
  if(auth&&(!token||Date.now()>=expiry)){clear();throw Error('Sessão expirada. Entre novamente.');}
@@ -141,10 +141,10 @@ async function req(path,{method='GET',body,auth=true,headers={}}={}){
 async function all(table,order='id',columns='*'){let out=[];for(let from=0;;from+=250){const page=await req('/rest/v1/'+table+'?select='+columns+'&order='+order+'&limit=250&offset='+from);out.push(...page);if(page.length<250)return out;if(out.length>20000)throw Error('Limite de consulta atingido');}}
 async function refresh(){
  const epoch=++requestEpoch;notice('Consultando dados autorizados…');
- const [a,b,c,d,permission,legacy,orders,refs]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts','id','id,record_id,record_revision,model_intent,draft_revision,state'),req('/rest/v1/rpc/ep_can_request_contract_link',{method:'POST',body:{}}),all('ep_financial_legacy','record_id'),all('ep_service_orders','id'),all('ep_contract_reference','id')]);
+ const [a,b,c,d,permission,legacy,orders]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts','id','id,record_id,record_revision,model_intent,draft_revision,state'),req('/rest/v1/rpc/ep_can_request_contract_link',{method:'POST',body:{}}),all('ep_financial_legacy','record_id'),all('ep_service_orders','id')]);
  const requests=permission===true?await all('ep_contract_link_requests'):[];
  if(epoch!==requestEpoch||!token)return;
- rows=a;contractReference=refs?.find(x=>x.id==='recreio_ref_2025')?.sections||[];serviceOrders=orders;legacyFinancials=legacy;links=b;contracts=c;drafts=d;canLink=permission===true;linkRequests=requests;scopes=[...new Set(rows.map(r=>r.scope))];
+ rows=a;serviceOrders=orders;legacyFinancials=legacy;links=b;contracts=c;drafts=d;canLink=permission===true;linkRequests=requests;scopes=[...new Set(rows.map(r=>r.scope))];
  notice(rows.length?'Dados atualizados.':'Nenhum registro autorizado. Solicite acesso à gerência.');
  render();
 }
@@ -272,33 +272,28 @@ function renderBudget(form,r){
 }
 
 function renderProfileFields(f,form,r){
- const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados para contrato e cardápio'));const g=el('div',undefined,'form-grid');
+ const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid');
  for(const [k,label] of PROFILE_FIELDS){const l=el('label',label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);g.append(l);}
  const msg=el('p','Selecione o pacote e confira o cardápio contratado. Os demais pacotes precisam ser detalhados.','small');
- const apply=()=>{const preset=MENU_PRESETS[f.querySelector('[name=package]').value];if(!preset){msg.textContent='Cardápio detalhado não disponível para este pacote. Preencha os itens manualmente.';return;}for(const [k] of MENU_KEYS)fields[k].value=preset[k]||'';if(preset.child_age)fields.child_age.value=preset.child_age;msg.textContent='Cardápio de referência aplicado. Confira as inclusões antes de salvar.';};
+ const apply=()=>{const preset=MENU_PRESETS[f.querySelector('[name=package]').value];if(!preset){msg.textContent='Cardápio detalhado não disponível para este pacote. Preencha os itens manualmente.';return;}for(const [k] of MENU_KEYS)fields[k].value=preset[k]||'';if(preset.child_age)fields.child_age.value=preset.child_age;msg.textContent='Cardápio operacional de referência aplicado. Confira as inclusões antes de salvar.';};
  const select=f.querySelector('[name=package]');select.addEventListener('change',()=>{if(MENU_KEYS.every(([k])=>!fields[k].value))apply();else msg.textContent='O pacote mudou. Confira o menu ou clique em aplicar cardápio de referência.';});
  sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec);
  if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
  return {read:()=>profileFor(Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])))};
 }
-function renderLiveContract(host,r,v,error){
- host.replaceChildren();const paper=el('article',undefined,'contract-paper'),p=r.contract_profile||{};
- const band=title=>el('h3',title,'document-band'),field=(label,value)=>{const l=el('div',undefined,'contract-field');l.append(el('strong',label+': '),el('span',value||'A definir'));return l;};
- paper.append(el('p','PRÉVIA INTERNA · NÃO ASSINADO · MODELO DE REFERÊNCIA 2025','contract-watermark'),el('h2','CONTRATO DE FORNECIMENTO DE ALIMENTOS A PREÇO FIXO','document-title'),band('CLÁUSULA PRIMEIRA - DAS PARTES'),field('CONTRATADA','COCO BAMBU RECREIO — qualificação oficial a confirmar no DocSales'));
- for(const [label,value] of [['CONTRATANTE',r.name],['CNPJ/CPF',p.document_identifier],['ENDEREÇO',p.billing_address],['TELEFONE',r.phone],['E-MAIL',r.email],['REPRESENTANTE LEGAL',p.signer_name]])paper.append(field(label,value));
- paper.append(band('CLÁUSULA SEGUNDA - DO OBJETO'));
- for(const [label,value] of [['Evento',r.event_type],['Data',dateLabel(r.event_date)],['Horário do início',r.event_time],['Horário do fim',p.event_end],['Lay-out',p.layout],['Local',r.room]])paper.append(field(label,value));
- paper.append(band('VALORES DO FORNECIMENTO DE ALIMENTOS'));
- if(v){const data=contractRows(r,v);paper.append(table(data,[['Condições',x=>x.label],['R$',x=>money(x.price)],['Quantidade',x=>x.qty],['Taxa de serviço',x=>x.rate+'%'],['Valor com taxa',x=>money(x.unitTotal)],['Subtotal',x=>money(x.total)],['Observações',x=>x.note||'—']]),field('Valor final do fornecimento',money(v.total)),field('Quantidade total de pessoas',String(v.guests)),el('p','Valores unitários exibidos com 2 decimais; o subtotal usa a taxa sobre a quantidade.','small'));}else paper.append(el('p',error||'Orçamento histórico ou incompleto: revise a composição antes de emitir.','notice'));
- paper.append(band('ALIMENTOS E BEBIDAS CONTRATADOS'),el('h4','CARDÁPIO: '+(r.package||'A definir')));
- const menus=el('div',undefined,'document-menu');for(const [k,label] of MENU_KEYS){const x=el('div');x.append(el('strong',label.toUpperCase()),el('p',p[k]||'A definir'));menus.append(x);}paper.append(menus);
- paper.append(band('OBSERVAÇÕES'),el('p',r.notes||'Sem observações.'));
- const refs=contractReference||[];for(const section of refs.filter(x=>x.title==='CONDIÇÕES GERAIS')){paper.append(band(section.title),el('p',section.text,'document-clause'));}
- paper.append(band('CLÁUSULA TERCEIRA - DO PAGAMENTO'),field('O valor total do objeto do presente contrato é de',v?money(v.total):'A definir'),field('Forma de pagamento',p.payment_terms),field('Meio de pagamento',p.payment_method),field('Dados bancários','Consultar o modelo oficial DocSales'));
- for(const section of refs.filter(x=>x.title!=='CONDIÇÕES GERAIS'))paper.append(band(section.title),el('p',section.text,'document-clause'));
- if(!refs.length)paper.append(el('p','Cláusulas oficiais indisponíveis. Confira o modelo no DocSales.','notice'));
- paper.append(band('ASSINATURAS'),el('p','Contratante · Representante legal · Testemunha — aguardando documento oficial do DocSales.'));
- host.append(el('p','Prévia atualizada com os campos em edição; salve para persistir. O modelo de referência contém contatos suprimidos e deve ser conferido antes de qualquer envio.','small'),paper);
+function renderDocSalesPreparation(host,r,v,error){
+ host.replaceChildren();
+ const panel=el('section',undefined,'panel');
+ panel.append(el('h2','Contrato oficial · DocSales'),el('p','O documento será gerado exclusivamente pelo modelo contratado no DocSales. O cadastro do evento e o orçamento serão enviados ao modelo correspondente após a validação da integração.','muted'));
+ const facts=el('div',undefined,'os-facts');
+ for(const [label,value] of [['Pacote do evento',r.package],['Contratante',r.name],['Convidados',v?String(v.guests):r.guests],['Orçamento',v?money(v.total):r.amount==null?'A definir':money(r.amount)]]){
+  const f=el('div');f.append(el('span',label,'small muted'),el('strong',value||'A definir'));facts.append(f);
+ }
+ panel.append(facts,el('p','Modelo oficial e campos personalizados: aguardando consulta autenticada ao catálogo do DocSales. Nenhuma prévia contratual local será utilizada.','notice'));
+ if(error)panel.append(el('p',error,'small'));
+ const actions=el('div',undefined,'os-actions');
+ for(const label of ['Visualizar contrato oficial','Gerar / enviar contrato']){const b=button(label,()=>{},'primary');b.disabled=true;actions.append(b);}
+ panel.append(actions,el('p','Ações de emissão desativadas nesta homologação. Documentos já vinculados continuam disponíveis na seção abaixo.','small'));host.append(panel);
 }
 async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='calendario';$('detail').classList.toggle('event-budget-dialog',r.kind==='funil');$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');let budget=null;const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){if(r.kind==='funil'&&['guests','amount'].includes(key))continue;const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=el('input');x.type='hidden';x.name='scope';x.value='recreio';f.prepend(x);}let profile=null;if(r.kind==='funil'){profile=renderProfileFields(f,form,r);}form.append(f);if(r.kind==='funil') {form.classList.add('event-edit-form');budget=renderBudget(form,r);}
  if(r.kind==='funil'){
@@ -310,7 +305,7 @@ async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='c
  const bar=el('nav',undefined,'edit-tabs');bar.setAttribute('aria-label','Cadastro do evento');
  const total=el('div',r.amount==null?'Orçamento a definir':'Valor salvo: '+money(r.amount),'event-saved-total');function showEstimate(){const v=form.querySelector('.budget-grand strong');if(v&&v.textContent!=='—')total.textContent='Orçamento em tela: '+v.textContent;}form.addEventListener('input',showEstimate);form.addEventListener('click',()=>queueMicrotask(showEstimate));
  c.insertBefore(bar,form);c.insertBefore(total,form);c.append(contract,operational);
- const live=el('div');contract.append(live);function updateLive(){const d=Object.fromEntries(new FormData(form));const v={...r,...patchFor(d),scope:r.scope||'recreio',contract_profile:profile.read()};let fin=null,error='';try{fin=budget.preview();}catch(e){error=e.message;}renderLiveContract(live,v,fin,error);}
+ const live=el('div');contract.append(live);function updateLive(){const d=Object.fromEntries(new FormData(form));const v={...r,...patchFor(d),scope:r.scope||'recreio',contract_profile:profile.read()};let fin=null,error='';try{fin=budget.preview();}catch(e){error=e.message;}renderDocSalesPreparation(live,v,fin,error);}
  const buttons=['Dados do evento','Orçamento','Contrato','Planejamento operacional'].map((label,i)=>button(label,()=>switchTab(i)));
  buttons.forEach(x=>bar.append(x));
  function switchTab(i){sections.forEach((v,j)=>{if(v)v.hidden=j!==i;});form.hidden=i>1;if(avail)avail.hidden=i!==0;if(i===2)updateLive();buttons.forEach((x,j)=>{x.classList.toggle('active',i===j);x.setAttribute('aria-pressed',String(i===j));});}
