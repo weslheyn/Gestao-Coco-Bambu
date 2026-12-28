@@ -35,3 +35,13 @@ console.log('PASS: modelo candidato por unidade, etapa pré-contrato, validaçã
 const {financialValues,initialCalendarMonth,calendarEvents}=require('./app.js');
 const f={people:15,price:'239,90',rate:13,extra_people:0,extra_price:0,extra_rate:13,consumption_rate:13,extras:[0,0]};
 assert.equal(financialValues(f).total,4066.31);assert.equal(financialValues({...f,extra_people:2,extra_price:100,extras:[100,50]}).total,4461.81);assert.throws(()=>financialValues({...f,rate:-1}));assert.throws(()=>financialValues({...f,people:1.5}));assert.equal(initialCalendarMonth([{kind:'funil',event_date:'2027-01-02'}],'2026-12-28'),'2027-01');assert.equal(calendarEvents([{kind:'cliente',event_date:'2027-01-02'},{kind:'funil',event_date:'2027-01-02'}]).length,1);console.log('PASS: cálculo A+B+C, taxas e calendário com mês que contém eventos.');
+
+const {detailedFinancial}=require('./app.js');
+const group=(qty,price,rate=13)=>({qty,price,rate});
+const detailed={version:2,adults:group(19,164.90),children:group(1,82.45),extra_adults:group(2,100),extra_children:group(0,0),extras:[{description:'Chopp',unit:'pessoa',qty:10,price:35,service:true},{description:'Vinho',unit:'unidade',qty:2,price:120,service:false}]};
+const d=detailedFinancial(detailed);
+assert.equal(d.A.total,3633.57);assert.equal(d.B.total,226);assert.equal(d.C.total,635.50);assert.equal(d.total,4495.07);assert.equal(d.guests,22);assert.equal(d.extraLines[0].fee,45.5);
+assert.throws(()=>detailedFinancial({...detailed,extras:Array(6).fill(detailed.extras[0])}));assert.throws(()=>detailedFinancial({...detailed,extras:[{...detailed.extras[0],description:''}]}));
+const q2={scope:'recreio',event_date:'2027-01-02',room:'Leblon + Jeri',shift:'Almoço'};
+assert.equal(state([mk({...q2,room:'Salão Jeri'})],q2),'conflict');assert.equal(state([mk({...q2,room:'Salão Leblon'})],{...q2,room:'Salão Jeri'}),'clear');assert.equal(state([mk({...q2,room:'Loja inteira'})],{...q2,room:'Salão Jeri'}),'conflict');
+console.log('PASS: adultos/crianças, excedentes, extras por unidade/pessoa, taxa individual, limite 5, conflitos Leblon/Jeri.');

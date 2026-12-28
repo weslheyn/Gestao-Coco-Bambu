@@ -1,10 +1,10 @@
 BEGIN;
 INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('60000000-0000-4000-8000-000000000031','ep-fin-manager@example.invalid',now()),('60000000-0000-4000-8000-000000000032','ep-fin-other@example.invalid',now());
-INSERT INTO ep_security.allowed_accounts(email,scope,can_write) VALUES('ep-fin-manager@example.invalid','geral',true),('ep-fin-other@example.invalid','recreio',true);
+INSERT INTO ep_security.allowed_accounts(email,scope,can_write) VALUES('ep-fin-manager@example.invalid','geral',true),('ep-fin-other@example.invalid','barra',true);
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000031',true);
 DO $$ DECLARE e uuid; f jsonb:='{"people":15,"price":239.90,"rate":13,"extra_people":0,"extra_price":0,"extra_rate":13,"consumption_rate":13,"extras":[0,0]}'::jsonb; BEGIN
- INSERT INTO public.ep_records(kind,scope,name,stage,financial,amount) VALUES('funil','barra','Fictício orçamento','Lead',f,1) RETURNING id INTO e;
+ INSERT INTO public.ep_records(kind,scope,name,stage,financial,amount) VALUES('funil','recreio','Fictício orçamento','Lead',f,1) RETURNING id INTO e;
  PERFORM set_config('ep.fin.record',e::text,true);
  IF NOT EXISTS(SELECT 1 FROM public.ep_records WHERE id=e AND amount=4066.31 AND guests='15') THEN RAISE EXCEPTION 'base mismatch'; END IF;
  UPDATE public.ep_records SET financial=jsonb_set(jsonb_set(f,'{extra_people}','2'),'{extra_price}','100') WHERE id=e;
