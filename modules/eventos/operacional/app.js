@@ -121,7 +121,20 @@ function initialCalendarMonth(rs,today){
 }
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth};return;}
+// Exact package identity + event year + weekday. Never infer a different package or price.
+const catalogNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function officialCatalogMatch(catalog,r){
+ const p=catalogNorm(r.package),date=r.event_date;
+ if(!['perola','bronze','silver','gold','premium'].includes(p)||!validDate(date))return null;
+ const weekend=[0,6].includes(new Date(date+'T00:00:00Z').getUTCDay()),year=date.slice(0,4);
+ const matches=(catalog?.services||[]).filter(s=>{const n=catalogNorm(s.name);return new RegExp('^'+p+'(?:\\s|\\(|-)').test(n)&&n.includes(year)&&(weekend?/sab.*dom/.test(n):/seg.*sex/.test(n));});
+ return matches.length===1?matches[0]:null;
+}
+function officialMappedFields(r,v){
+ const p=r.contract_profile||{};
+ return {nome_do_evento:r.event_type,data_do_evento:r.event_date,horario_inicio_do_evento:r.event_time,horario_fim_do_evento:p.event_end,lay_out:p.layout,quantidade_de_pessoas:v?.guests??r.guests,tipo_cardapio:r.package,salao:r.room,entradas:p.menu_starters,sobremesa:p.menu_desserts,bebidas:p.menu_drinks,coffee_break:p.menu_coffee,audio_visual:p.menu_equipment,brinquedoteca:p.menu_playroom};
+}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -289,27 +302,39 @@ function renderDocSalesPreparation(host,r,v,error){
  for(const [label,value] of [['Pacote do evento',r.package],['Contratante',r.name],['Convidados',v?String(v.guests):r.guests],['Orçamento',v?money(v.total):r.amount==null?'A definir':money(r.amount)]]){
   const f=el('div');f.append(el('span',label,'small muted'),el('strong',value||'A definir'));facts.append(f);
  }
- panel.append(facts,el('p','Modelo oficial e campos personalizados: aguardando consulta autenticada ao catálogo do DocSales. Nenhuma prévia contratual local será utilizada.','notice'));
+ panel.append(facts);
  if(error)panel.append(el('p',error,'small'));
  if(canLink&&r.scope==='recreio'){
-  const catalog=el('div',undefined,'panel'),out=el('div',undefined,'muted');
+  const catalog=el('div',undefined,'panel'),out=el('div');
   out.setAttribute('role','status');out.setAttribute('aria-live','polite');
-  const lookup=button('Consultar cadastro do DocSales',async()=>{
-   lookup.disabled=true;out.replaceChildren(el('p','Consultando cadastro oficial…'));
+  const lookup=button('Atualizar visualização do catálogo',loadCatalog);
+  async function loadCatalog(){
+   lookup.disabled=true;out.replaceChildren(el('p','Carregando catálogo oficial registrado…'));
    try{
-    const result=await req('/functions/v1/ep-docsales-catalog',{method:'POST',body:{}});
-    const states={credential_missing:'Credencial DocGen ainda não configurada no servidor.',provider_denied:'A credencial não possui acesso ao cadastro DocSales. Verifique a modalidade e as permissões.',endpoint_unavailable:'Endpoint de cadastro indisponível nesta conta.',rate_limited:'Limite de consultas atingido. Não será feita nova tentativa automática.',unavailable:'Não foi possível consultar o DocSales agora.',schema_unrecognized:'O DocSales respondeu, mas o formato do cadastro ainda precisa ser validado.',demo_only:'Demonstração privada: não há conexão com a conta real DocSales.'};
-    if(result?.state!=='catalog_read'){out.replaceChildren(el('p',states[result?.state]||'Consulta não confirmada.','notice'));return;}
-    out.replaceChildren(el('p','Catálogo consultado. Os modelos ainda precisam ser mapeados por ID; a emissão permanece desativada.'));
-    for(const [k,label] of [['models','Modelos de contrato'],['products','Produtos e serviços'],['fields','Campos personalizados'],['payment','Pagamento'],['signers','Regras de assinatura']]){
-     const category=result.categories?.[k];if(!category)continue;const block=el('section');block.append(el('h4',label),el('p',category.recognized?String(category.count)+' registros no cadastro':'Estrutura ainda não reconhecida.','small'));
-     for(const item of (category.items||[]).slice(0,100))block.append(el('p',String(item.name)+' · ID '+String(item.id),'small'));
-     out.append(block);
+    const result=await req('/rest/v1/ep_docsales_catalog?select=captured_at,catalog&id=eq.recreio');
+    const snapshot=result?.[0], data=snapshot?.catalog;
+    if(!data?.template||!Array.isArray(data.services)||!Array.isArray(data.fields)){out.replaceChildren(el('p','Catálogo oficial ainda indisponível para esta sessão.','notice'));return;}
+    out.replaceChildren(el('h4',data.template.name),el('p','Modelo oficial · ID '+data.template.id,'small muted'),el('p',data.counts.templates+' modelos na conta · '+data.services.length+' serviços · '+data.fields.length+' campos personalizados','small'),el('p','Consulta de origem: '+data.source+' · '+new Date(snapshot.captured_at).toLocaleString('pt-BR'),'small muted'));
+    const service=officialCatalogMatch(data,r);
+    out.append(el('h4','Serviço correspondente ao pacote e à data'),el('p',service?service.name+' · ID '+service.id:'Sem produto correspondente confirmado. O pacote atual permanece preservado.','notice'));
+    if(service&&Number.isFinite(service.price))out.append(el('p','Preço de referência do catálogo: '+money(service.price)+' (não altera o orçamento).','small'));
+    const mapped=officialMappedFields(r,v);
+    const fields=el('details');fields.append(el('summary','Conferir dados do evento e campos oficiais ('+data.fields.length+')'));
+    for(const field of data.fields){
+     const b=el('div',undefined,'card'),value=mapped[field.variable];
+     b.append(el('strong',field.label||field.name),el('p',field.variable+' · '+field.field_type,'small muted'));
+     if(value!==undefined&&value!==null&&String(value).trim()){
+      b.append(el('p',String(value),'small'));
+      if(['salao','tipo_cardapio'].includes(field.variable)&&!field.options.some(o=>catalogNorm(o)===catalogNorm(value)))b.append(el('p','Opção diferente do catálogo: exige mapeamento antes de emitir.','notice'));
+     }
+     if(field.options?.length){const d=el('details');d.append(el('summary','Opções disponíveis ('+field.options.length+')'));for(const opt of field.options)d.append(el('p',String(opt),'small'));b.append(d);}
+     fields.append(b);
     }
-   }catch(e){out.replaceChildren(el('p',e.message,'notice'));}finally{lookup.disabled=false;}
-  });
-  catalog.append(el('h3','Catálogo e mapeamento'),el('p','Consulta somente leitura, restrita à gerência. Não gera nem envia contratos.','small'),lookup,out);panel.append(catalog);
- }
+    out.append(fields,el('p','Mapeamento preliminar de dados, não representa a minuta oficial nem envia informações ao DocSales.','small muted'));
+   }catch(e){out.replaceChildren(el('p','Não foi possível consultar o catálogo registrado.','notice'));}finally{lookup.disabled=false;}
+  }
+  catalog.append(el('h3','Catálogo oficial e correspondência'),out,lookup);panel.append(catalog);void loadCatalog();
+ }else panel.append(el('p','Catálogo oficial disponível apenas para a gerência no Recreio.','muted'));
  const actions=el('div',undefined,'os-actions');
  for(const label of ['Visualizar contrato oficial','Gerar / enviar contrato']){const b=button(label,()=>{},'primary');b.disabled=true;actions.append(b);}
  panel.append(actions,el('p','Ações de emissão desativadas nesta homologação. Documentos já vinculados continuam disponíveis na seção abaixo.','small'));host.append(panel);
