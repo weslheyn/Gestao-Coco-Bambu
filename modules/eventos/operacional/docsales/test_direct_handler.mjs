@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import {makeHandler} from './direct_handler.mjs';
 const contract='10000000-0000-4000-8000-000000000001',event='10000000-0000-4000-8000-000000000002';
 const origin='https://example.invalid',docId='12345',pdf=new TextEncoder().encode('%PDF-1.4\nTEST\n%%EOF');
-let calls=[],visibility=true,valid=true,providerState='approved',storage='available',fileUrl='https://web.docsales.com/files/fake.pdf?token=fictitious',returnedId=12345;
+let calls=[],visibility=true,valid=true,providerState='approved',storage='available',fileUrl='https://web.docsales.com/files/fake.pdf?token=fictitious',returnedId=12345,providerHttp=200;
 const mock=async(url,opts)=>{
  calls.push([url,opts.method||'GET']);
  if(url.includes('/auth/v1/user'))return Response.json(valid?{id:'fictional-user'}:{},{status:valid?200:401});
  if(url.includes('/rest/v1/ep_contracts')){assert.equal(opts.headers.Authorization,'Bearer fake.jwt.token');return Response.json(visibility?[{id:contract,record_id:event,provider_id:docId}]:[]);}
- if(url.includes('/api/v1/esign/documents/')){assert.equal(opts.headers.Authorization,'Bearer fake-provider');return Response.json({id:returnedId,status:providerState,approval:{pdf_url:fileUrl,storage:{status:storage}}});}
+ if(url.includes('/api/v1/esign/documents/')){assert.equal(opts.headers.Authorization,'Bearer fake-provider');if(providerHttp!==200)return Response.json({error:'fictitious provider response'},{status:providerHttp});return Response.json({id:returnedId,status:providerState,approval:{pdf_url:fileUrl,storage:{status:storage}}});}
  if(url===fileUrl){assert.equal(opts.headers,undefined);return new Response(pdf,{headers:{'Content-Type':'application/pdf'}});}
  throw Error('unexpected endpoint');
 };
@@ -24,6 +24,9 @@ r=await check(200,req());assert.deepEqual(new Uint8Array(await r.arrayBuffer()),
 providerState='read';await check(409,req());assert.equal(calls.length,3);providerState='approved';
 storage='archived';await check(409,req());assert.equal(calls.length,3);storage='available';
 returnedId=9;await check(502,req());assert.equal(calls.length,3);returnedId=12345;
+providerHttp=404;r=await check(409,req('status'));assert.match((await r.json()).error,/não foi localizado/);assert.equal(calls.length,3);
+await check(409,req());assert.equal(calls.length,3);
+providerHttp=401;r=await check(502,req());assert(!JSON.stringify(await r.json()).includes('fictitious provider response'));assert.equal(calls.length,3);providerHttp=200;
 fileUrl='https://evil.invalid/files/fake.pdf';await check(502,req());assert.equal(calls.length,3);
 const disabled=makeHandler({apiKey:'fake-public',allowedOrigins:[origin],fetcher:mock});
 calls=[];assert.equal((await disabled(req())).status,503);assert.equal(calls.length,2);

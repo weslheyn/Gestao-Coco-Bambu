@@ -1,5 +1,5 @@
 // Read-only bridge. Never writes a PDF, URL, provider token or signing link.
-import {getStatus,readSignedPdf} from './adapter.mjs';
+import {getStatus,readSignedPdf,DocSalesNotFoundError} from './adapter.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE='https://pbbbgjauvgnnduvnoafn.supabase.co';
 export function makeHandler({apiKey,providerToken,allowedOrigins=[],fetcher=fetch}){
@@ -36,6 +36,6 @@ export function makeHandler({apiKey,providerToken,allowedOrigins=[],fetcher=fetc
    const {bytes}=await readSignedPdf({status,fetcher});
    // In-memory response only; no Storage API, file system, log or signed link exposure.
    return new Response(bytes,{status:200,headers:{...cors,'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="contrato-assinado.pdf"'}});
-  }catch{return json(502,{error:'Não foi possível consultar o DocSales com segurança.'});}
+  }catch(error){if(error instanceof DocSalesNotFoundError)return json(409,{error:'O documento vinculado não foi localizado no DocSales. Solicite à gerência a revisão do vínculo.'});return json(502,{error:'Não foi possível consultar o DocSales com segurança.'});}
  };
 }

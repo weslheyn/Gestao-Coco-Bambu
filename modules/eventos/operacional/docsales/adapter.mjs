@@ -22,10 +22,12 @@ export function prepareRequest({pdf,description,signers,operatorEmail,eventKey,e
  // Prepared only: caller must not send until plan, template, signatures, credentials and explicit approval verified.
 }
 export function classifyStatus(providerStatus){if(!Object.hasOwn(statuses,providerStatus))throw Error('Estado DocSales desconhecido');return statuses[providerStatus];}
+export class DocSalesNotFoundError extends Error { constructor(){super('Documento não localizado no DocSales');this.name='DocSalesNotFoundError';} }
 export async function getStatus({id,token,fetcher=fetch}){
  requireDocId(id);
  if(typeof token!=='string'||!token.trim()||/[\r\n]/.test(token))throw Error('Token não configurado');
  const r=await fetcher(BASE+'/esign/documents/'+encodeURIComponent(id),{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+ if(r.status===404){await r.body?.cancel();throw new DocSalesNotFoundError();}
  if(!r.ok)throw Error('Consulta DocSales falhou: '+r.status);
  const body=await r.json();
  // Provider response schema must be confirmed against a genuine account; fail closed.
