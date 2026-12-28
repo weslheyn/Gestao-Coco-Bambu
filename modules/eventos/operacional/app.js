@@ -46,15 +46,23 @@ function roomAvailability(records,query){
 }
 const availabilityLabels={incomplete:'Preencha unidade, data, salão e turno',conflict:'Conflito com evento fechado/realizado',review:'Conferência necessária',negotiation:'Há negociação no período',clear:'Sem conflito identificado nos dados visíveis'};
 
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate};return;}
+const LINK_STAGES=['Contrato enviado','Assinatura cliente','Assinatura diretoria','Fechado','Realizado'];
+const canRequestLink=r=>r?.kind==='funil'&&!!r.id&&LINK_STAGES.includes(r.stage)&&Number.isSafeInteger(Number(r.revision))&&Number(r.revision)>0;
+function contractLinkPayload(r,value){
+ const provider_id=String(value??'').trim();
+ if(!canRequestLink(r)||!/^[-a-zA-Z0-9_]{1,120}$/.test(provider_id))throw Error('Informe o ID canônico do DocSales (não a URL nem o código de acesso).');
+ return {record_id:r.id,record_revision:r.revision,provider_id};
+}
+
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,canRequestLink,contractLinkPayload};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth=new Date().toISOString().slice(0,7);
-let token='', rows=[], links=[], contracts=[], drafts=[], tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
+let token='', rows=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e;};
 const button=(label,fn,cls)=>{const e=el('button',label,cls);e.type='button';e.addEventListener('click',fn);return e;};
 function notice(t){$('notice').textContent=t;}
 function loginMsg(t){$('login-msg').textContent=t;}
-function clear(){requestEpoch++;token='';expiry=0;rows=[];links=[];contracts=[];drafts=[];scopes=[];$('content').replaceChildren();$('detail-content').replaceChildren();if($('detail').open)$('detail').close();$('app').hidden=true;$('logout').hidden=true;$('login').hidden=false;}
+function clear(){requestEpoch++;token='';expiry=0;rows=[];links=[];contracts=[];drafts=[];linkRequests=[];canLink=false;scopes=[];$('content').replaceChildren();$('detail-content').replaceChildren();if($('detail').open)$('detail').close();$('app').hidden=true;$('logout').hidden=true;$('login').hidden=false;}
 async function req(path,{method='GET',body,auth=true,headers={}}={}){
  if(!path.startsWith('/')||path.startsWith('//'))throw Error('Caminho inválido');
  if(auth&&(!token||Date.now()>=expiry)){clear();throw Error('Sessão expirada. Entre novamente.');}
@@ -66,9 +74,10 @@ async function req(path,{method='GET',body,auth=true,headers={}}={}){
 async function all(table,order='id'){let out=[];for(let from=0;;from+=250){const page=await req('/rest/v1/'+table+'?select=*&order='+order+'&limit=250&offset='+from);out.push(...page);if(page.length<250)return out;if(out.length>20000)throw Error('Limite de consulta atingido');}}
 async function refresh(){
  const epoch=++requestEpoch;notice('Consultando dados autorizados…');
- const [a,b,c,d]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts')]);
+ const [a,b,c,d,permission]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts'),req('/rest/v1/rpc/ep_can_request_contract_link',{method:'POST',body:{}})]);
+ const requests=permission===true?await all('ep_contract_link_requests'):[];
  if(epoch!==requestEpoch||!token)return;
- rows=a;links=b;contracts=c;drafts=d;scopes=[...new Set(rows.map(r=>r.scope))];
+ rows=a;links=b;contracts=c;drafts=d;canLink=permission===true;linkRequests=requests;scopes=[...new Set(rows.map(r=>r.scope))];
  notice(rows.length?'Dados atualizados.':'Nenhum registro autorizado. Solicite acesso à gerência.');
  render();
 }
@@ -150,12 +159,40 @@ async function docSalesRequest(doc,action){
  if(blob.size<8||blob.size>MAX_PDF||new TextDecoder().decode(await blob.slice(0,5).arrayBuffer())!=='%PDF-')throw Error('PDF inválido.');
  return blob;
 }
+function renderContractLinkRequests(section,r){
+ if(!canLink||!canRequestLink(r))return;
+ const pending=linkRequests.filter(x=>x.record_id===r.id);
+ const panel=el('div',undefined,'card');panel.append(el('h3','Vincular documento existente'),el('p','Somente gerência geral. Registre o ID canônico para conferência. Isso não libera o PDF, não envia documento e não confirma o vínculo.','small'));
+ for(const request of pending){
+  const stale=String(request.record_revision)!==String(r.revision);
+  const conflict=linkRequests.some(x=>x.provider_id===request.provider_id&&x.record_id!==r.id);
+  panel.append(el('p','ID '+request.provider_id+' · '+(stale?'Versão anterior; conferir dados novamente':'Aguardando conferência')+(conflict?' · ID solicitado para outro evento; revisar duplicidade':''),'notice'));
+ }
+ const field=input('ID do documento no DocSales','provider_id','');
+ const value=field.lastChild;value.maxLength=120;value.autocomplete='off';value.placeholder='ID canônico, sem URL';
+ const status=el('p','','small');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ const submit=button('Solicitar conferência do vínculo',async()=>{
+  submit.disabled=true;
+  try{
+   const body=contractLinkPayload(r,value.value);
+   if(linkRequests.some(x=>x.record_id===r.id&&String(x.record_revision)===String(r.revision)&&x.provider_id===body.provider_id))throw Error('Este ID já foi solicitado para esta versão.');
+   const result=await req('/rest/v1/ep_contract_link_requests',{method:'POST',body,headers:{Prefer:'return=representation'}});
+   if(!result?.length)throw Error('Solicitação não confirmada.');
+   linkRequests.push(...result);status.textContent='Solicitação registrada. Aguardando verificação; nenhum contrato vinculado ou enviado.';value.value='';
+   const item=el('p','ID '+body.provider_id+' · Aguardando conferência','notice');panel.insertBefore(item,field);
+   await refresh();
+  }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
+ });
+ panel.append(field,submit,status);section.append(panel);
+}
+
 function renderDocuments(c,r){
  if(r.kind!=='funil')return;
  c.append(button('Baixar resumo do evento (PDF)',()=>{try{savePdf(root.EP_SUMMARY.generate(r),'resumo-evento.pdf');}catch(e){notice(e.message);}}));
  c.append(el('p','Resumo interno sem validade contratual; utiliza somente os dados salvos.','small'));
  const section=el('section',undefined,'panel');
  section.append(el('h3','Contratos no DocSales'),el('p','Os contratos permanecem no DocSales. O download consulta a versão assinada diretamente na plataforma.','small'));c.append(section);
+ renderContractLinkRequests(section,r);
  const docs=contracts.filter(d=>d.record_id===r.id);
  if(!docs.length){section.append(el('p','Nenhum contrato vinculado ao DocSales. Envio externo desativado nesta homologação.','muted'));return;}
  const labels={draft:'Minuta',pending:'Aguardando assinatura',signed:'Assinado',cancelled:'Cancelado',error:'Indisponível'};

@@ -23,3 +23,6 @@ The isolated function was deployed with verify_jwt=true. Secrets are environment
 - `test_direct_download.sql` executed in isolated database, with synthetic metadata and rollback: no upload, signed link without PDF, client immutability, unit isolation and anonymous access denial.
 - Prior `test_adapter.mjs`, `test_summary.cjs`, `test_drafts.sql` still applicable. Historical `test_manual_archive.sql` describes superseded behavior and must not be executed after direct migration.
 - Before enabling actual usage, confirm plan/API access at no added cost, template and exact contract mapping; validate a permitted account and real download without sending a contract.
+
+## Solicitação de vínculo de documento existente
+A migração `link_requests.sql` adiciona fila de metadados exclusiva da gerência geral com escrita. A interface registra o ID canônico e revisão do evento. Solicitar conferência não associa automaticamente, não consulta o provedor e não permite download. Aprovação de identidade do contrato e vínculo real continuam pendentes. Ver ../../docs/HOMOLOGACAO_VINCULOS_DOCSALES_2026-12-28.md.
