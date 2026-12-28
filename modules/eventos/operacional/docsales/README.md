@@ -20,3 +20,10 @@ https://web.docsales.com/api-docs/index.html — eSign API, Bearer token; POST /
 
 ## Validação
 `node test_adapter.mjs` (simulação); executar `test_drafts.sql` somente em homologação, com rollback. Não inclui teste integrado de conta DocSales ou entrega de contratos.
+
+## Arquivo privado e resumo interno
+- `manual_archive.sql`: autoriza anexos PDF manuais apenas no namespace `manual/<id-evento>/<id-arquivo>.pdf`. A leitura segue a unidade do evento e o envio ao bucket exige permissão de escrita e etapa Fechado/Realizado. Não há atualização/exclusão pelo cliente. O namespace de assinatura verificada permanece separado.
+- `event_summary.js`: produz PDF de **resumo comercial sem validade contratual**, sem cláusulas ou assinaturas inventadas; geração local a partir da revisão salva. Teste independente com pdf-lib em `test_summary.cjs` (dependência apenas de teste).
+- A ficha permite baixar o resumo ou anexar PDF existente (até 6 MB); respectivos documentos são baixados via requisição autenticada. Não certifica assinatura de arquivo anexado manualmente. Não transmite ao DocSales.
+- `test_manual_archive.sql`: RLS com metadados fictícios em transação revertida, sem arquivos binários. Validou acesso do gerente, restrições a outra unidade, usuário somente leitura e anônimo, evento aberto, namespace de assinatura e alteração/exclusão. O teste de upload/download binário real e o login por e-mail permanecem pendentes.
+- A tentativa de abrir a conta DocSales pelo navegador expirou; não houve confirmação de plano, modelos ou token. A tentativa de iniciar Chromium local falhou por ausência do executável real. Não declarar homologação visual concluída.
