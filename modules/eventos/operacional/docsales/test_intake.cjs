@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const {docFieldValues,docFieldChecks,profileFor,officialMappedFields}=require('../app.js');
+const c={fields:[{variable:'tipo_servico',field_type:'lov',options:['Serviço fictício']},{variable:'bebidas',field_type:'lomv',options:['Água fictícia','Suco fictício']}]};
+const v={tipo_servico:'Serviço fictício',bebidas:'Água fictícia\nSuco fictício',dados_bancarios:'não permitido'};
+assert.deepEqual(Object.keys(docFieldValues(v)).sort(),['bebidas','tipo_servico']);
+assert(docFieldChecks(c,v).every(x=>x.ok));
+assert(!docFieldChecks(c,{...v,bebidas:'Valor sem correspondência'})[1].ok);
+assert(!docFieldChecks(c,{})[0].ok);
+assert(!docFieldChecks({fields:[{variable:'tipo_servico',field_type:'lov',options:[]}]},{tipo_servico:'Fictício'})[0].ok);
+assert.equal(profileFor({docsales_fields:v}).docsales_fields.bebidas,v.bebidas);
+assert.equal(officialMappedFields({contract_profile:{docsales_fields:v}},null).bebidas,v.bebidas);
+assert(!('docsales_fields' in profileFor({})));
+console.log('PASS: seleção oficial, valor múltiplo, opções inexistentes, perfil legado e exclusão de campos bancários.');
