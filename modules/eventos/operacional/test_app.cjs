@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody}=require('./app.js');
+const {STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel}=require('./app.js');
 assert.equal(STAGES.length,11);assert.equal(TABS.length,9);assert.equal(new Set(STAGES).size,11);
 const fake=[{id:'a',kind:'funil',scope:'barra',stage:'Fechado',amount:'100.00',name:'Fictício',event_date:'2027-01-01'},{id:'b',kind:'calendario',scope:'barra',stage:'Fechado',amount:100,name:'Fictício',event_date:'2027-01-01'},{id:'c',kind:'cliente',scope:'pendente',name:'Outro',event_date:''}];
 assert.deepEqual(calc(fake),{opportunities:1,closed:1,confirmedValue:100,forecast:0,calendar:1,clients:1});
@@ -12,4 +12,5 @@ assert(!('scope' in patchFor({...fake[0],scope:'recreio'})));
 assert(!('id' in patchFor(fake[0])));
 assert(RECOVERY.includes('Cancelado'));
 assert.deepEqual(otpRequestBody(' gerente@example.invalid '),{email:'gerente@example.invalid',create_user:false});
+assert(isAuthOrigin({protocol:'http:',hostname:'127.0.0.1'}));assert(isAuthOrigin({protocol:'https:',hostname:'demo.invalid'}));assert(!isAuthOrigin({protocol:'http:',hostname:'demo.invalid'}));assert.equal(dateLabel('2027-01-02'),'02/01/2027');
 console.log('PASS: 11 etapas, nove áreas, filtros, cálculo sem duplicidade, CSV seguro, patch sem alteração de unidade/ID.');
