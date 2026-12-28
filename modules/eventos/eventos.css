@@ -40,3 +40,12 @@ body.dark{--bg:#211A16;--panel:#302620;--panel2:#392C23;--line:#514033;--text:#F
 body.dark .mini.highlight,body.dark .finance-grand,body.dark .room-label,body.dark .view-pills .active,body.dark .chip.active{background:#503522;color:#F4DFBC;border-color:#60432D}body.dark .preview-notice{background:#3B281D;color:#E6C896;border-color:#60432D}body.dark .btn:not(.alt):not(.danger){background:#9A602B;color:#fff}body.dark .day .ev{color:#69412A}body.dark .day .ev.evc-green{color:#38664A}body.dark .day .ev.evc-red{color:#A84133}body.dark .day .ev.evc-blue{color:#465F75}body.dark .day .ev.evc-purple{color:#66537A}
 @media(max-width:1100px){.event-shell{grid-template-columns:200px minmax(0,1fr)}.filters.open{grid-template-columns:repeat(3,minmax(0,1fr))}.funil-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.event-shell,.sidebar-collapsed .event-shell{display:block}.desktop-sidebar{width:232px}.sidebar-collapsed .desktop-sidebar{padding:25px 16px 18px}.sidebar-collapsed .side-logo strong,.sidebar-collapsed .side-logo small,.sidebar-collapsed .unit-label,.sidebar-collapsed .nav-link>span:last-child,.sidebar-collapsed .side-user>div:last-child{display:revert}.sidebar-collapsed .side-logo::after{display:none}.sidebar-collapsed .nav-link{justify-content:flex-start}.topbar{padding:10px 12px}.top-actions .theme-toggle{display:grid}.top-actions .btn{font-size:11px}.filters.open{grid-template-columns:repeat(2,minmax(0,1fr))}.kanban{grid-auto-columns:min(76vw,265px)}.funil-kpis .mini{min-height:88px}.funil-tools{gap:6px}.drawer-body{padding:14px}.client-drawer header,.client-drawer footer{padding:12px}}
+
+/* Homologação responsiva: o menu deve aceitar o primeiro clique ao abrir. */
+@media(max-width:760px){
+  .desktop-sidebar{transition:none;overflow-y:auto;overscroll-behavior:contain}
+  .menu-open .desktop-sidebar{box-shadow:none}
+  .menu-backdrop{display:block;position:fixed;inset:0;z-index:39;background:#2D1B1266;border:0;border-radius:0}
+  body:not(.menu-open) .menu-backdrop{display:none}
+}
+@media(min-width:761px){.menu-backdrop{display:none}}
