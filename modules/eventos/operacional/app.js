@@ -110,7 +110,28 @@ const MENU_PRESETS={
  'Pérola':{menu_starters:'Dadinho de tapioca com geleia de pimenta\nMini Croquete de Bacalhau',menu_mains:'Camarão Praia de Olinda\nTilápia Pescador\nFilé Parmegiana (arroz com fritas)\nSaladas',menu_desserts:'Pudim de leite',menu_drinks:'Água sem gás\nÁgua com gás\nRefrigerantes Coca-Cola e Guaraná normal e zero\nCafé Nespresso com mini brigadeiro',menu_equipment:'Microfone',menu_playroom:'Cortesia',child_age:'6 a 10 anos'},
  'Mini Coffee + Buffet':{menu_starters:'1 saladinha Caesar por pessoa',menu_mains:'Cada convidado escolhe 1 opção F1:\nCamarão Internacional\nCarne de Sol\nFrango à Parmegiana\nTilápia Meunière',menu_desserts:'1 mini cocada por pessoa',menu_drinks:'Água com e sem gás\nCoca-Cola normal e zero\nGuaraná normal e zero',menu_coffee:'1 hora pela manhã e 1 hora à tarde\nPães\nOvos mexidos\nManteiga\nBolos caseiros\nSanduíches\nCafé em garrafa, leite e achocolatado\nÁgua saborizada'}
 };
-const profileFor=(profile={})=>Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,String(profile?.[k]??'')]));
+/* DocSales event intake: only explicitly editable event fields. Account/signatory defaults
+   and bank data are not copied into this form. No outbound request is made here. */
+const DOC_FIELD_GROUPS=[
+ ['Serviço e montagem',['tipo_servico','duracao_do_evento','horario_inicio_da_montagem_do_evento','custo_do_salao']],
+ ['Comidas',['entradas','camarao','peixes','carne_frango','carne','frango','lagosta','massas','arroz','saladas','sobremesa','buffet','buffet_infantil','coquetel','ilha_gourmet']],
+ ['Bebidas, coffee e estrutura',['bebidas','coffee_break','audio_visual','brinquedoteca']],
+ ['Tempos de serviço',['tempo_entrada','tempo_pratos_principais','tempo_sobremesa','tempo_coffee_break','tempo_coquetel','tempo_ilha_gourmet']],
+ ['Pagamento',['faturado_ou_antecipado','data_do_faturamento','limite_de_dias_para_pagamento_antes_da_data_reservada','observacoes_sobre_o_pagamento']],
+];
+const DOC_FIELD_KEYS=DOC_FIELD_GROUPS.flatMap(x=>x[1]);
+const docFieldValues=values=>Object.fromEntries(DOC_FIELD_KEYS.filter(k=>typeof values?.[k]==='string'&&values[k].length<=1500&&values[k].trim()).map(k=>[k,values[k]]));
+function docFieldChecks(catalog,values){
+ const known=docFieldValues(values);
+ return DOC_FIELD_KEYS.filter(k=>k==='tipo_servico'||Object.hasOwn(known,k)).map(key=>{
+  const f=catalog?.fields?.find(x=>x.variable===key),value=known[key]||'';
+  const options=Array.isArray(f?.options)?f.options.map(String):[];
+  const valid=!!f&&!!value.trim()&&(!['lov','lomv'].includes(f?.field_type)||options.length>0)&&(!options.length||value.split('\n').every(v=>options.includes(v)))&&(f?.field_type!=='lov'||!value.includes('\n'));
+  return {key,label:f?.label||key,ok:valid};
+ });
+}
+
+const profileFor=(profile={})=>({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,String(profile?.[k]??'')])),...(Object.keys(docFieldValues(profile?.docsales_fields)).length?{docsales_fields:docFieldValues(profile.docsales_fields)}:{})});
 function contractRows(r,v){if(!v)return [];const p=r.contract_profile||{},data=[];const per=(price,rate)=>Math.round((Math.round(price*100)*(10000+Math.round(rate*100)))/10000)/100;
  for(const [k,label] of [['adults','Adulto'],['children','Infantil'],['extra_adults','Adulto excedente'],['extra_children','Infantil excedente']]){const a=v.financial[k];if(a.qty)data.push({label:(r.package||'Pacote a definir')+' - '+label+(k.includes('children')&&p.child_age?' ('+p.child_age+')':'')+' - por pessoa',qty:a.qty,price:a.price,rate:a.rate,unitTotal:per(a.price,a.rate),total:v.lines[k].total});}
  v.financial.extras.forEach((x,i)=>data.push({label:x.description+' - por '+x.unit,qty:x.qty,price:x.price,rate:x.service?13:0,unitTotal:per(x.price,x.service?13:0),total:v.extraLines[i].total}));return data;
@@ -133,7 +154,7 @@ function officialCatalogMatch(catalog,r){
 }
 function officialMappedFields(r,v){
  const p=r.contract_profile||{};
- return {nome_do_evento:r.event_type,data_do_evento:r.event_date,horario_inicio_do_evento:r.event_time,horario_fim_do_evento:p.event_end,lay_out:p.layout,quantidade_de_pessoas:v?.guests??r.guests,tipo_cardapio:r.package,salao:r.room,entradas:p.menu_starters,sobremesa:p.menu_desserts,bebidas:p.menu_drinks,coffee_break:p.menu_coffee,audio_visual:p.menu_equipment,brinquedoteca:p.menu_playroom};
+ return {nome_do_evento:r.event_type,data_do_evento:r.event_date,horario_inicio_do_evento:r.event_time,horario_fim_do_evento:p.event_end,lay_out:p.layout,quantidade_de_pessoas:v?.guests??r.guests,tipo_cardapio:r.package,salao:r.room,entradas:p.menu_starters,sobremesa:p.menu_desserts,bebidas:p.menu_drinks,coffee_break:p.menu_coffee,audio_visual:p.menu_equipment,brinquedoteca:p.menu_playroom,...docFieldValues(p.docsales_fields)};
 }
 // Local completeness checks only. Passing them does not authorize or simulate DocGen creation.
 function officialPreparationChecks(catalog,r,v){
@@ -158,7 +179,7 @@ function officialPreparationChecks(catalog,r,v){
   ['payment','Condições e meio de pagamento',present(p.payment_terms)&&present(p.payment_method)]
  ].map(([key,label,ok])=>({key,label,ok:!!ok}));
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -308,6 +329,54 @@ function renderBudget(form,r){
  return {preview:()=>{if(!dirty&&historic)return null;return read();},payload:()=>{if(!dirty)return null;if(historic&&(!confirm.checked||historicExtras.length>5||historicExtras.some(v=>typeof v==='object')||(historicExtras.length&&![0,13].includes(Number(prior?.consumption_rate)))))throw Error('Confirme a classificação ou revise os extras históricos antes de alterar o orçamento.');return read();}};
 }
 
+function renderDocFieldIntake(host,r,fields){
+ const values=docFieldValues(r.contract_profile?.docsales_fields);
+ const sec=el('details',undefined,'wide profile-section');sec.append(el('summary',isDemoConfig(config)?'Campos do DocSales · simulação de cadastro':'Campos oficiais do DocSales · cardápio, serviço e pagamento'));
+ const message=el('p','Consultando catálogo autorizado…','small');sec.append(message);host.append(sec);
+ const read=()=>({...values});
+ if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read};}
+ req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio').then(result=>{
+  const data=result?.[0]?.catalog;
+  if(!Array.isArray(data?.fields)){message.textContent='Catálogo indisponível. Os dados salvos foram preservados.';return;}
+  message.textContent=isDemoConfig(config)?'Opções fictícias para testar o preenchimento. Não representam a conta real do DocSales e não enviam contratos.':'Selecione os itens efetivamente contratados. As opções são da conta DocSales registrada nesta sessão; nenhuma seleção envia o contrato.';
+  for(const [title,keys] of DOC_FIELD_GROUPS){
+   const group=el('details',undefined,'os-section');group.append(el('summary',title));
+   if(title==='Serviço e montagem')group.open=true;
+   const grid=el('div',undefined,'form-grid');
+   for(const key of keys){
+    const field=data.fields.find(x=>x.variable===key);if(!field)continue;
+    const options=Array.isArray(field.options)?[...new Set(field.options.map(String))]:[];
+    const label=field.label||key;const prior=values[key]||'';
+    if(field.field_type==='lomv'&&options.length){
+     const outer=el('details',undefined,'profile-section');const summary=el('summary',label);outer.append(summary);
+     const selected=new Set(prior?prior.split('\n'):[]);const list=el('div');
+     const update=()=>{values[key]=[...selected].join('\n');summary.textContent=label+' ('+selected.size+')';};
+     for(const opt of [...new Set([...options,...selected])]){
+      const row=el('label',undefined,'extra-check'),c=el('input');c.type='checkbox';c.checked=selected.has(opt);row.append(c,el('span',opt+(options.includes(opt)?'':' · não consta no catálogo atual')));
+      c.addEventListener('change',()=>{if(c.checked){selected.add(opt);if([...selected].join('\n').length>1500){selected.delete(opt);c.checked=false;message.textContent='Limite de 1500 caracteres por categoria. Revise a seleção.';return;}}else selected.delete(opt);update();});list.append(row);
+     }
+     outer.append(list);update();grid.append(outer);
+    }else{
+     const l=el('label',label),input=el(options.length?'select':'input');
+     if(options.length){const first=el('option','Selecione');first.value='';input.append(first);for(const opt of [...new Set([...options,...(prior?[prior]:[])])]){const o=el('option',opt+(options.includes(opt)?'':' · não consta no catálogo atual'));o.value=opt;input.append(o);}}
+     else{input.type=key==='horario_inicio_da_montagem_do_evento'?'time':key==='data_do_faturamento'?'date':'text';input.maxLength=1500;}
+     input.value=prior;input.addEventListener('input',()=>{values[key]=input.value;});input.addEventListener('change',()=>{values[key]=input.value;});l.append(input);grid.append(l);
+    }
+   }
+   group.append(grid);sec.append(group);
+  }
+  const copy=button('Atualizar cardápio operacional com seleções',()=>{
+   const mapping={menu_starters:['entradas'],menu_mains:['camarao','peixes','carne_frango','carne','frango','lagosta','massas','arroz','saladas','buffet','buffet_infantil','coquetel','ilha_gourmet'],menu_desserts:['sobremesa'],menu_drinks:['bebidas'],menu_coffee:['coffee_break'],menu_equipment:['audio_visual'],menu_playroom:['brinquedoteca']};
+   const combined=Object.fromEntries(Object.entries(mapping).map(([target,keys])=>[target,keys.filter(k=>values[k]).map(k=>values[k]).join('\n')]));
+   if(Object.values(combined).some(v=>v.length>1500)){message.textContent='Algumas seleções excedem o limite do resumo de O.S.; revise antes de copiar.';return;}
+   for(const [target,value] of Object.entries(combined))if(value)fields[target].value=value;
+   message.textContent='Cardápio operacional atualizado com as seleções preenchidas. Confira e salve o evento.';
+  });
+  sec.append(copy);
+ }).catch(()=>{message.textContent='Não foi possível consultar o catálogo. Os dados salvos foram preservados.';});
+ return {read};
+}
+
 function renderProfileFields(f,form,r){
  const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid');
  for(const [k,label] of PROFILE_FIELDS){const l=el('label',label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);g.append(l);}
@@ -316,12 +385,12 @@ function renderProfileFields(f,form,r){
  const select=f.querySelector('[name=package]');select.addEventListener('change',()=>{if(MENU_KEYS.every(([k])=>!fields[k].value))apply();else msg.textContent='O pacote mudou. Confira o menu ou clique em aplicar cardápio de referência.';});
  sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec);
  if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
- return {read:()=>profileFor(Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])))};
+ const official=renderDocFieldIntake(f,r,fields);return {read:()=>profileFor({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()})};
 }
 function renderDocSalesPreparation(host,r,v,error){
  host.replaceChildren();
  const panel=el('section',undefined,'panel');
- panel.append(el('h2','Contrato oficial · DocSales'),el('p','A minuta oficial deve ser gerada pelo modelo do DocSales. Confira o cadastro e a composição antes de emitir.','muted'));
+ panel.append(el('h2',isDemoConfig(config)?'Contrato DocSales · demonstração':'Contrato oficial · DocSales'),el('p','A minuta oficial deve ser gerada pelo modelo do DocSales. Confira o cadastro e a composição antes de emitir.','muted'));
  const facts=el('div',undefined,'os-facts');
  for(const [label,value] of [['Pacote do evento',r.package],['Contratante',r.name],['Convidados',v?String(v.guests):r.guests],['Orçamento',v?money(v.total):r.amount==null?'A definir':money(r.amount)]]){
   const f=el('div');f.append(el('span',label,'small muted'),el('strong',value||'A definir'));facts.append(f);
@@ -342,7 +411,7 @@ function renderDocSalesPreparation(host,r,v,error){
     const service=officialCatalogMatch(data,r);
     out.append(el('h4','Serviço correspondente ao pacote e à data'),el('p',service?service.name+' · ID '+service.id:'Sem produto correspondente confirmado. O pacote atual permanece preservado.','notice'));
     if(service&&Number.isFinite(service.price))out.append(el('p','Preço de referência do catálogo: '+money(service.price)+' (não altera o orçamento).','small'));
-    const checks=officialPreparationChecks(data,r,v),complete=checks.filter(q=>q.ok).length;
+    const checks=[...officialPreparationChecks(data,r,v),...docFieldChecks(data,r.contract_profile?.docsales_fields)],complete=checks.filter(q=>q.ok).length;
     const review=el('details',undefined,'card');review.append(el('summary','Conferência do cadastro · '+complete+'/'+checks.length+' itens informados'));
     if(complete<checks.length){review.open=true;for(const check of checks.filter(q=>!q.ok))review.append(el('p','A conferir: '+check.label,'small'));}
     if(complete===checks.length)review.append(el('p','Cadastro preenchido. A geração oficial ainda depende da confirmação da API.','small'));
