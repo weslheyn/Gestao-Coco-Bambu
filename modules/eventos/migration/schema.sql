@@ -10,10 +10,28 @@ CREATE TABLE IF NOT EXISTS eventos_private.import_batches (
 CREATE TABLE IF NOT EXISTS eventos_private.source_records (
   root text NOT NULL CHECK (root IN ('eventos_premium','calendario_eventos','clientes_cadastro')),
   source_key text NOT NULL CHECK (length(source_key) > 0),
+  kind text NOT NULL CHECK (kind IN ('funil','calendario','cliente','metadata')),
   payload jsonb NOT NULL,
   batch_fingerprint text NOT NULL REFERENCES eventos_private.import_batches(fingerprint),
   PRIMARY KEY (root, source_key, batch_fingerprint)
 );
+-- Upgrade pre-existing v1 staging table without discarding prior imports.
+ALTER TABLE eventos_private.source_records ADD COLUMN IF NOT EXISTS kind text;
+-- v1 rows (if any) remain unclassified; no assumption about their original shape.
+CREATE TABLE IF NOT EXISTS eventos_private.link_candidates (
+  batch_fingerprint text NOT NULL,
+  left_root text NOT NULL, left_key text NOT NULL,
+  right_root text NOT NULL, right_key text NOT NULL,
+  basis text NOT NULL CHECK (basis IN ('phone_name_date','phone_date','name_date')),
+  unit_conflict boolean NOT NULL,
+  ambiguous boolean NOT NULL,
+  decision text NOT NULL DEFAULT 'pending' CHECK (decision IN ('pending','accepted','rejected')),
+  PRIMARY KEY (batch_fingerprint,left_root,left_key,right_root,right_key),
+  FOREIGN KEY (left_root,left_key,batch_fingerprint) REFERENCES eventos_private.source_records(root,source_key,batch_fingerprint),
+  FOREIGN KEY (right_root,right_key,batch_fingerprint) REFERENCES eventos_private.source_records(root,source_key,batch_fingerprint),
+  CHECK (left_root <> right_root)
+);
+ALTER TABLE eventos_private.link_candidates ENABLE ROW LEVEL SECURITY;
 -- Each export is a distinct immutable snapshot; no destructive upsert.
 CREATE TABLE IF NOT EXISTS eventos_private.contracts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
