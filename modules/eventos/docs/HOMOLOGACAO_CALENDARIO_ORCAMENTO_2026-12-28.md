@@ -1,0 +1,8 @@
+# Homologação — calendário e orçamento (28/12/2026)
+- Calendário mensal com eventos identificados por nome, hora, unidade e salão; cores por situação, mudança de mês, lista e consulta de disponibilidade sob demanda. Histórico permanece identificado separadamente e não é somado aos indicadores comerciais.
+- Cadastro financeiro: A contrato base, B excedentes, C extras dinâmicos, taxas independentes e arredondamento por grupo em centavos. O cálculo novo só substitui o valor anterior quando há edição financeira explícita. Consulta de valores de pacote opcional.
+- Migração SQL aplicada exclusivamente à homologação pbbbgjauvgnnduvnoafn; projeção de 97 registros financeiros legados, sem sobrescrever valores. Total de 766 registros mantido (97 funil, 539 calendário, 130 clientes). 
+- Node: verificações de sintaxe e test_app.cjs aprovadas, inclusive 11 etapas, 9 áreas, cálculo e calendário.
+- SQL: testes transacionais com contas fictícias, rollback, valores R$ 4.066,31 / R$ 4.292,31 / R$ 4.461,81; rejeição de entradas inválidas, alterações diretas inconsistentes e acesso fora da unidade. Verificação posterior: 766 registros, 97 projeções legadas, nenhum orçamento novo.
+- Navegador (prévia mock): 3 registros em dezembro de 2026 e 10 em janeiro de 2027; abertura de evento pelo calendário, preenchimento de excedentes 2 × R$100 e extras R$100 + R$50, salvamento e reabertura com R$4.461,81. Indicador ponderado passou de R$51.404,13 para R$51.443,68. Inspeção visual desktop realizada.
+- Prévia privada utiliza somente dados fictícios e estado temporário. A validação de login real, testes de aparelho móvel e integração DocSales ao vivo não fazem parte desta rodada. Nenhum contrato enviado. Produção, Caixa, Firebase e main intocados.

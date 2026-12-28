@@ -1,0 +1,22 @@
+BEGIN;
+INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('60000000-0000-4000-8000-000000000031','ep-fin-manager@example.invalid',now()),('60000000-0000-4000-8000-000000000032','ep-fin-other@example.invalid',now());
+INSERT INTO ep_security.allowed_accounts(email,scope,can_write) VALUES('ep-fin-manager@example.invalid','geral',true),('ep-fin-other@example.invalid','recreio',true);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000031',true);
+DO $$ DECLARE e uuid; f jsonb:='{"people":15,"price":239.90,"rate":13,"extra_people":0,"extra_price":0,"extra_rate":13,"consumption_rate":13,"extras":[0,0]}'::jsonb; BEGIN
+ INSERT INTO public.ep_records(kind,scope,name,stage,financial,amount) VALUES('funil','barra','Fictício orçamento','Lead',f,1) RETURNING id INTO e;
+ PERFORM set_config('ep.fin.record',e::text,true);
+ IF NOT EXISTS(SELECT 1 FROM public.ep_records WHERE id=e AND amount=4066.31 AND guests='15') THEN RAISE EXCEPTION 'base mismatch'; END IF;
+ UPDATE public.ep_records SET financial=jsonb_set(jsonb_set(f,'{extra_people}','2'),'{extra_price}','100') WHERE id=e;
+ IF NOT EXISTS(SELECT 1 FROM public.ep_records WHERE id=e AND amount=4292.31) THEN RAISE EXCEPTION 'excess mismatch'; END IF;
+ UPDATE public.ep_records SET financial=jsonb_set(financial,'{extras}','[100,50]') WHERE id=e;
+ IF NOT EXISTS(SELECT 1 FROM public.ep_records WHERE id=e AND amount=4461.81) THEN RAISE EXCEPTION 'extras mismatch'; END IF;
+ BEGIN UPDATE public.ep_records SET amount=0 WHERE id=e; RAISE EXCEPTION 'amount tamper accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN UPDATE public.ep_records SET financial=jsonb_set(financial,'{rate}','-1') WHERE id=e; RAISE EXCEPTION 'negative accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN UPDATE public.ep_records SET financial=NULL WHERE id=e; RAISE EXCEPTION 'budget removal accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000032',true);
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.ep_records WHERE id=current_setting('ep.fin.record')::uuid) OR EXISTS(SELECT 1 FROM public.ep_financial_legacy) THEN RAISE EXCEPTION 'cross unit access'; END IF; END $$;
+RESET ROLE;
+DO $$ BEGIN IF has_table_privilege('anon','public.ep_financial_legacy','SELECT') OR has_table_privilege('authenticated','public.ep_financial_legacy','UPDATE') THEN RAISE EXCEPTION 'legacy privilege leak'; END IF; END $$;
+ROLLBACK;
