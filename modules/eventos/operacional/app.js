@@ -60,7 +60,7 @@ function calendarView(list){const panel=el('div',undefined,'panel'),month=el('in
 function renderLinks(box){const map=new Map(rows.map(r=>[r.id,r]));const info=el('p','Vínculos são sugestões. Aceitar registra decisão, sem fundir os registros. Casos ambíguos ou com divergência de unidade exigem revisão administrativa.');box.append(info);const l=links.filter(x=>map.has(x.left_id)&&map.has(x.right_id));box.append(table(l,[['Origem',x=>map.get(x.left_id).name],['Destino',x=>map.get(x.right_id).name],['Evidência',x=>x.basis],['Atenção',x=>[x.ambiguous?'Ambíguo':'',x.unit_conflict?'Unidade divergente':''].filter(Boolean).join(' · ')||'Conferir'],['Decisão',x=>x.decision]],linkDetail));}
 async function linkDetail(l){const map=new Map(rows.map(r=>[r.id,r]));$('detail-title').textContent='Conferência de vínculo';const content=$('detail-content');content.replaceChildren(el('p',map.get(l.left_id).name+' ↔ '+map.get(l.right_id).name),el('p','A decisão não mescla os registros.'));if(l.decision==='pending'){for(const decision of ['accepted','rejected']){const b=button(decision==='accepted'?'Confirmar vínculo':'Rejeitar vínculo',async()=>{try{const result=await req('/rest/v1/ep_links?id=eq.'+encodeURIComponent(l.id)+'&decision=eq.pending',{method:'PATCH',body:{decision},headers:{Prefer:'return=representation'}});if(!result.length)throw Error('Registro alterado por outro operador.');$('detail').close();await refresh();}catch(e){notice(e.message);}});if(decision==='accepted'&&(l.ambiguous||l.unit_conflict))b.disabled=true;content.append(b);}}$('detail').showModal();}
 function input(label,key,value,options){const l=el('label',label),v=options?el('select'):key==='notes'?el('textarea'):el('input');v.name=key;if(options){for(const x of [...new Set([...options,String(value??'')])]){const o=el('option',x||'A definir');o.value=x;v.append(o);}}else if(key==='event_date'&&(!value||/^\d{4}-\d{2}-\d{2}$/.test(value)))v.type='date';else if(key==='amount'){v.type='number';v.step='any';}v.value=value??'';l.append(v);return l;}
-async function detail(r){const existing=!!r.id,editable=r.kind!=='calendario';$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));const form=el('form');const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=input('Unidade','scope',r.scope,['barra','recreio','pendente']);f.prepend(x);}form.append(f);if(editable){const sb=el('button','Salvar no banco','primary');sb.type='submit';form.append(sb);form.addEventListener('submit',async e=>{e.preventDefault();sb.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.amount=data.amount===''?null:data.amount;const body=existing?patchFor(data):{...patchFor(data),kind:r.kind,scope:data.scope};const path='/rest/v1/ep_records'+(existing?'?id=eq.'+encodeURIComponent(r.id)+'&revision=eq.'+r.revision:'');const result=await req(path,{method:existing?'PATCH':'POST',body,headers:{Prefer:'return=representation'}});if(!result?.length)throw Error('Sem permissão ou registro alterado. Atualize antes de tentar.');$('detail').close();await refresh();notice('Registro salvo.');}catch(e){const p=el('p',e.message,'notice');form.append(p);}finally{sb.disabled=false;}});}c.append(form);if(existing){const id=r.id;c.append(el('h3','Contratos','section-gap'));const docs=contracts.filter(x=>x.record_id===id);if(!docs.length)c.append(el('p','Nenhum contrato anexado. Envio DocSales desativado nesta homologação.'));for(const doc of docs){c.append(el('p','Contrato: '+doc.state));if(doc.state==='signed'&&doc.object_path)c.append(button('Baixar PDF assinado',()=>download(doc)));}renderContractDraft(c,r);const history=el('div');c.append(el('h3','Histórico de alterações','section-gap'),history);req('/rest/v1/ep_history?record_id=eq.'+encodeURIComponent(id)+'&order=at.desc&limit=50').then(a=>{if(c.contains(history))history.replaceChildren(...a.map(h=>el('p',h.at+' · '+(h.from_stage||'')+' → '+(h.to_stage||''))));}).catch(()=>{if(c.contains(history))history.textContent='Histórico indisponível.';});}$('detail').showModal();}
+async function detail(r){const existing=!!r.id,editable=r.kind!=='calendario';$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));const form=el('form');const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=input('Unidade','scope',r.scope,['barra','recreio','pendente']);f.prepend(x);}form.append(f);if(editable){const sb=el('button','Salvar no banco','primary');sb.type='submit';form.append(sb);form.addEventListener('submit',async e=>{e.preventDefault();sb.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.amount=data.amount===''?null:data.amount;const body=existing?patchFor(data):{...patchFor(data),kind:r.kind,scope:data.scope};const path='/rest/v1/ep_records'+(existing?'?id=eq.'+encodeURIComponent(r.id)+'&revision=eq.'+r.revision:'');const result=await req(path,{method:existing?'PATCH':'POST',body,headers:{Prefer:'return=representation'}});if(!result?.length)throw Error('Sem permissão ou registro alterado. Atualize antes de tentar.');$('detail').close();await refresh();notice('Registro salvo.');}catch(e){const p=el('p',e.message,'notice');form.append(p);}finally{sb.disabled=false;}});}c.append(form);if(existing){const id=r.id;c.append(el('h3','Contratos','section-gap'));const docs=contracts.filter(x=>x.record_id===id);if(!docs.length)c.append(el('p','Nenhum contrato verificado pelo DocSales. Envio externo desativado nesta homologação.'));for(const doc of docs){c.append(el('p','Contrato: '+doc.state));if(doc.state==='signed'&&doc.object_path)c.append(button('Baixar PDF assinado',()=>download(doc)));}renderContractDraft(c,r);renderDocuments(c,r);const history=el('div');c.append(el('h3','Histórico de alterações','section-gap'),history);req('/rest/v1/ep_history?record_id=eq.'+encodeURIComponent(id)+'&order=at.desc&limit=50').then(a=>{if(c.contains(history))history.replaceChildren(...a.map(h=>el('p',h.at+' · '+(h.from_stage||'')+' → '+(h.to_stage||''))));}).catch(()=>{if(c.contains(history))history.textContent='Histórico indisponível.';});}$('detail').showModal();}
 function renderContractDraft(c,r){
  if(r.kind!=='funil'||!['Fechado','Realizado'].includes(r.stage))return;
  const previous=drafts.filter(x=>x.record_id===r.id);
@@ -80,7 +80,64 @@ function renderContractDraft(c,r){
  });
  c.append(status,btn);
 }
-async function download(doc){try{const path=doc.object_path.split('/').map(encodeURIComponent).join('/');const r=await req('/storage/v1/object/sign/eventos-contratos-private/'+path,{method:'POST',body:{expiresIn:60}});const u=new URL('/storage/v1'+r.signedURL,config.url);if(u.origin!==new URL(config.url).origin||!u.pathname.startsWith('/storage/v1/object/sign/eventos-contratos-private/'))throw Error('Link inválido');const a=el('a');a.href=u.href;a.rel='noreferrer';a.target='_blank';a.click();}catch(e){notice(e.message);}}
+const PDF_BUCKET='eventos-contratos-private';
+const MAX_PDF=10*1024*1024;
+function savePdf(bytes,name){const u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=el('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+async function pdfBytes(file,limit=MAX_PDF){
+ if(!file||file.size<8||file.size>limit)throw Error('PDF inválido ou acima do limite de tamanho.');
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('Selecione um PDF válido.');
+ return bytes;
+}
+function storagePath(path){return path.split('/').map(encodeURIComponent).join('/');}
+async function storageFetch(path,{method='GET',body,headers={}}={}){
+ if(!token||Date.now()>=expiry){clear();throw Error('Sessão expirada.');}
+ const r=await fetch(config.url+'/storage/v1/'+path,{method,headers:{apikey:config.key,Authorization:'Bearer '+token,...headers},body,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+ if(!r.ok)throw Error('Não foi possível acessar o PDF ('+r.status+'). Confira a permissão.');
+ return r;
+}
+async function download(doc,status){try{
+ const response=await storageFetch('object/authenticated/'+PDF_BUCKET+'/'+storagePath(doc.object_path));
+ const bytes=await pdfBytes(await response.blob());
+ savePdf(bytes,doc.state==='signed'?'contrato-assinado.pdf':'contrato-anexado.pdf');
+ if(status)status.textContent='Download concluído.';
+ }catch(e){if(status)status.textContent=e.message;else notice(e.message);}
+}
+function renderDocuments(c,r){
+ if(r.kind!=='funil')return;
+ c.append(button('Baixar resumo do evento (PDF)',()=>{try{savePdf(root.EP_SUMMARY.generate(r),'resumo-evento.pdf');}catch(e){notice(e.message);}}));
+ c.append(el('p','Resumo interno sem validade contratual; utiliza somente os dados salvos.','small'));
+ const section=el('section',undefined,'panel'),status=el('p','Carregando anexos…','muted'),list=el('div');
+ section.append(el('h3','Contratos anexados'),status,list);c.append(section);
+ const prefix='manual/'+r.id;
+ async function load(){
+  const found=[];
+  for(let offset=0;;offset+=100){
+   const batch=await req('/storage/v1/object/list/'+PDF_BUCKET,{method:'POST',body:{prefix,limit:100,offset,sortBy:{column:'created_at',order:'desc'}}});
+   found.push(...batch);
+   if(batch.length<100||offset>=900)break;
+  }
+  if(!c.contains(section))return;
+  const docs=found.filter(x=>x.id&&/^[0-9a-f-]{36}\.pdf$/.test(x.name));
+  list.replaceChildren();
+  status.textContent=docs.length?docs.length+' PDF(s) anexado(s) manualmente. Assinatura não verificada pelo DocSales.':'Nenhum PDF anexado manualmente.';
+  docs.forEach((d,i)=>{const row=el('div',undefined,'card');row.append(el('p','Anexo '+(i+1)+' · '+(d.created_at?new Date(d.created_at).toLocaleString('pt-BR'):'Data indisponível')),button('Baixar anexo',()=>download({object_path:prefix+'/'+d.name},status)));list.append(row);});
+ }
+ load().catch(e=>{if(c.contains(section))status.textContent=e.message;});
+ if(!['Fechado','Realizado'].includes(r.stage))return;
+ const field=el('input');field.type='file';field.accept='application/pdf,.pdf';field.setAttribute('aria-label','Selecionar contrato PDF');
+ const upload=button('Anexar PDF privado',async()=>{
+  upload.disabled=true;
+  try{
+   const file=field.files[0];if(!file)throw Error('Selecione um PDF.');
+   const bytes=await pdfBytes(file,6*1024*1024);
+   const filename=crypto.randomUUID()+'.pdf';
+   await storageFetch('object/'+PDF_BUCKET+'/'+storagePath(prefix+'/'+filename),{method:'POST',body:bytes,headers:{'Content-Type':'application/pdf','x-upsert':'false'}});
+   field.value='';await load();
+  }catch(e){status.textContent=e.message;}finally{upload.disabled=false;}
+ });
+ section.append(el('p','Anexe um contrato existente (até 6 MB). O arquivo fica privado, sem envio externo e sem certificação automática.','small'),field,upload);
+}
 function exportCsv(list){const keys=['kind','name','event_date','scope','room','stage','amount','phone'];const text=[keys.join(';'),...list.map(r=>keys.map(k=>csvCell(r[k])).join(';'))].join('\n');const url=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=url;a.download='eventos-homologacao.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 for(const t of TABS)$('nav').append(button(t,()=>{tab=t;render();}));
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();try{const redirect=location.origin+location.pathname;if(!/^https:\/\//.test(redirect)&&location.hostname!=='localhost')throw Error('A autenticação requer origem HTTPS autorizada.');await req('/auth/v1/otp?redirect_to='+encodeURIComponent(redirect),{auth:false,method:'POST',body:{email:$('email').value.trim(),create_user:true}});loginMsg('Se autorizado, verifique seu e-mail. Abra o link de acesso ou informe o código recebido.');$('otp-form').hidden=false;}catch(e){loginMsg(e.message);}});
