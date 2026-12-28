@@ -5,8 +5,9 @@ const storage=new Map(),doc={body:get('body'),getElementById:get,querySelector:(
 const env={document:doc,console,Date,Map,Set,Intl,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},setTimeout:()=>0,requestAnimationFrame:f=>f(),addEventListener(){},matchMedia:()=>({matches:false}),confirm:()=>true};env.window=env;vm.createContext(env);
 vm.runInContext(fs.readFileSync(path.join(dir,'eventos-seed.js'),'utf8'),env);
 let src=fs.readFileSync(path.join(dir,'eventos.js'),'utf8');
-vm.runInContext(src.replace("document.addEventListener('DOMContentLoaded',boot);","window.test={state,boot,filtered,financialFunnel,availability,clash,overdue,localDate,PIPELINE_STATUS,SALOES,eventFinancialValuesFromFields,demoEvents,normalizeStatus,canMovePipeline};"),env);
+vm.runInContext(src.replace("document.addEventListener('DOMContentLoaded',boot);","window.test={state,boot,filtered,financialFunnel,availability,clash,overdue,localDate,PIPELINE_STATUS,SALOES,eventFinancialValuesFromFields,demoEvents,normalizeStatus,canMovePipeline,csvCell};"),env);
 const t=env.test;t.boot();const api=env.EVENTOS;
+assert.equal(t.csvCell('=1+1'), "\"'=1+1\"");assert.equal(t.csvCell(123),'"123"');assert.equal(t.demoEvents().filter(e=>e.turno==='Jantar'&&e.horario!=='19:00').length,0);
 assert.equal(t.PIPELINE_STATUS.length,11);assert.equal(env.EVENTOS_PACOTES.length,12);assert.equal(t.state.eventos.length,16);assert.equal(t.SALOES.length,6);
 for(const view of ['dashboard','funil','calendario','vendas','recuperacao','clientes','pacotes','agenda','sheets']){api.tab(view);assert(get(view).innerHTML.length>100,view);console.log('Renderização simulada:',view)}
 api.tab('funil');assert.equal((get('funil').innerHTML.match(/pipeline-drop-zone/g)||[]).length,11);assert(get('funil').innerHTML.includes('Salão Vasto'));api.setDensity('compact');assert(get('funil').innerHTML.includes('compact-card'));api.setFunnelView('list');assert(get('funil').innerHTML.includes('Alterar etapa'));api.setFunnelView('kanban');
