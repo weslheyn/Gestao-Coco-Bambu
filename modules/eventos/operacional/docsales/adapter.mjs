@@ -4,7 +4,7 @@ const BASE='https://web.docsales.com/api/v1';
 const ORIGIN='https://web.docsales.com';
 const MAX=10*1024*1024;
 const email=v=>typeof v==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)&&v.length<=254;
-const statuses={sent:'pending',approved:'signed',rejected:'error',cancelled:'cancelled',expired:'error'};
+const statuses={active:'draft',sent:'pending',read:'pending',approved:'signed',rejected:'error',cancelled:'cancelled',expired:'error',error:'error'};
 function requireDocId(id){if(typeof id!=='string'||!/^[-a-zA-Z0-9_]{1,120}$/.test(id))throw Error('Identificador inválido');return id;}
 function toBase64(bytes){let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(str);}
 function checkPdf(bytes){if(!(bytes instanceof Uint8Array)||bytes.length<8||bytes.length>MAX||new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('PDF inválido ou excede 10 MB');}
@@ -32,7 +32,9 @@ export async function getStatus({id,token,fetcher=fetch}){
  const doc=body.esign_document??body;
  if(String(doc?.id)!==id)throw Error('Documento retornado não corresponde ao vínculo');
  const state=classifyStatus(doc.status);
- return {id,state,approvalUrl:state==='signed'&&typeof doc.approval?.pdf_url==='string'?doc.approval.pdf_url:null};
+ const storage=doc.approval?.storage;
+ const available=state==='signed'&&(!storage||storage.status==='available')&&(!storage?.available_until||Date.parse(storage.available_until)>Date.now());
+ return {id,state,available:available&&typeof doc.approval?.pdf_url==='string',approvalUrl:available&&typeof doc.approval?.pdf_url==='string'?doc.approval.pdf_url:null};
 }
 export async function readSignedPdf({status,fetcher=fetch}){
  if(status?.state!=='signed'||!status.approvalUrl)throw Error('Assinatura final não confirmada');
