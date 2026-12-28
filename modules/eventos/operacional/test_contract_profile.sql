@@ -1,0 +1,23 @@
+BEGIN;
+INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('60000000-0000-4000-8000-000000000051','ep-os-manager@example.invalid',now()),('60000000-0000-4000-8000-000000000052','ep-os-other@example.invalid',now());
+INSERT INTO ep_security.allowed_accounts(email,scope,can_write) VALUES('ep-os-manager@example.invalid','geral',true),('ep-os-other@example.invalid','barra',true);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000051',true);
+DO $$ DECLARE profile jsonb:='{"document_identifier":"FICTICIO-01","billing_address":"Endereço fictício","signer_name":"Responsável fictício","event_end":"22:00","layout":"Mesas redondas","payment_terms":"Fictício","payment_method":"","menu_starters":"Entrada teste","menu_mains":"Prato teste","menu_desserts":"","menu_drinks":"Água","menu_coffee":"","menu_equipment":"","menu_playroom":"","menu_other":"","child_age":""}'::jsonb; e uuid; o uuid; rev bigint; p jsonb:='{"menu":"Teste","food_restrictions":"","kitchen_notes":"","bar_notes":"","layout":"Mesas redondas","tables":"5","seats":"50","ready_by":"12:30","decor_materials":"","equipment":"","schedule":"","team":"","responsibles":"","guest_adjustments":"","general_notes":""}'::jsonb; f jsonb:='{"version":2,"adults":{"qty":19,"price":164.90,"rate":13},"children":{"qty":1,"price":82.45,"rate":13},"extra_adults":{"qty":0,"price":0,"rate":13},"extra_children":{"qty":0,"price":0,"rate":13},"extras":[{"description":"Chopp","unit":"pessoa","qty":10,"price":35,"service":true}]}'::jsonb; BEGIN
+ INSERT INTO public.ep_records(kind,scope,name,stage,room,financial,contract_profile) VALUES('funil','recreio','Evento fictício OS','Lead','Salão Jeri',f,profile) RETURNING id,revision INTO e,rev;
+ BEGIN UPDATE public.ep_records SET contract_profile=jsonb_set(profile,'{event_end}','"29:00"') WHERE id=e; RAISE EXCEPTION 'hora inválida aceita'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ IF NOT EXISTS(SELECT 1 FROM public.ep_contract_reference WHERE id='recreio_ref_2025') THEN RAISE EXCEPTION 'referência indisponível'; END IF;
+ PERFORM set_config('ep.os.record',e::text,true);
+ INSERT INTO public.ep_service_orders(record_id,record_revision,revision,planning) VALUES(e,rev,1,p) RETURNING id INTO o;
+ IF NOT EXISTS(SELECT 1 FROM public.ep_service_orders WHERE id=o AND snapshot->'groups'->>'adults'='19' AND snapshot->'extras'->0->>'description'='Chopp' AND snapshot->>'signer_name'='Responsável fictício' AND snapshot->>'event_end'='22:00' AND snapshot->'menu'->>'menu_drinks'='Água' AND NOT(snapshot?'document_identifier') AND NOT(snapshot?'billing_address') AND NOT(snapshot?'amount') AND NOT(snapshot->'extras'->0?'price')) THEN RAISE EXCEPTION 'snapshot inválido'; END IF;
+ BEGIN INSERT INTO public.ep_service_orders(record_id,record_revision,revision,planning) VALUES(e,rev,1,p); RAISE EXCEPTION 'revisão repetida'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ UPDATE public.ep_records SET notes='Alteração fictícia' WHERE id=e RETURNING revision INTO rev;
+ BEGIN INSERT INTO public.ep_service_orders(record_id,record_revision,revision,planning) VALUES(e,rev-1,2,p); RAISE EXCEPTION 'versão antiga aceita'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ INSERT INTO public.ep_service_orders(record_id,record_revision,revision,planning) VALUES(e,rev,2,p);
+ BEGIN UPDATE public.ep_service_orders SET planning=p WHERE id=o; RAISE EXCEPTION 'edição histórica aceita'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000052',true);
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.ep_contract_reference) THEN RAISE EXCEPTION 'referência acessível à Barra'; END IF; IF EXISTS(SELECT 1 FROM public.ep_service_orders WHERE record_id=current_setting('ep.os.record')::uuid) THEN RAISE EXCEPTION 'acesso cruzado'; END IF; END $$;
+RESET ROLE;
+DO $$ BEGIN IF has_table_privilege('anon','public.ep_service_orders','SELECT') OR has_column_privilege('authenticated','public.ep_service_orders','snapshot','INSERT') THEN RAISE EXCEPTION 'permissão indevida'; END IF; END $$;
+ROLLBACK;

@@ -45,3 +45,7 @@ assert.throws(()=>detailedFinancial({...detailed,extras:Array(6).fill(detailed.e
 const q2={scope:'recreio',event_date:'2027-01-02',room:'Leblon + Jeri',shift:'Almoço'};
 assert.equal(state([mk({...q2,room:'Salão Jeri'})],q2),'conflict');assert.equal(state([mk({...q2,room:'Salão Leblon'})],{...q2,room:'Salão Jeri'}),'clear');assert.equal(state([mk({...q2,room:'Loja inteira'})],{...q2,room:'Salão Jeri'}),'conflict');
 console.log('PASS: adultos/crianças, excedentes, extras por unidade/pessoa, taxa individual, limite 5, conflitos Leblon/Jeri.');
+const {contractRows,profileFor,MENU_PRESETS}=require('./app.js');
+const cp=profileFor({signer_name:'Teste',child_age:'6 a 10 anos'});assert.equal(Object.keys(cp).length,16);assert.equal(cp.signer_name,'Teste');assert(MENU_PRESETS['Pérola'].menu_mains.includes('Camarão'));assert(MENU_PRESETS['Mini Coffee + Buffet'].menu_coffee.includes('Pães'));
+const cv=detailedFinancial({version:2,adults:{qty:10,price:100,rate:13},children:{qty:2,price:50,rate:13},extra_adults:{qty:0,price:0,rate:13},extra_children:{qty:0,price:0,rate:13},extras:[{description:'Chopp',qty:3,price:10,unit:'pessoa',service:false}]});
+const cr=contractRows({package:'Pérola',contract_profile:cp},cv);assert.equal(cr.length,3);assert.equal(cr.reduce((a,b)=>a+b.total,0),cv.total);assert(cr[1].label.includes('6 a 10 anos'));assert.equal(cr[2].rate,0);console.log('PASS: linhas de contrato, taxa, menu e soma idêntica ao orçamento.');
