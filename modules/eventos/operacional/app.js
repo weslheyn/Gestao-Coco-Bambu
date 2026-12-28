@@ -118,10 +118,24 @@ const DOC_FIELD_GROUPS=[
  ['Comidas',['entradas','camarao','peixes','carne_frango','carne','frango','lagosta','massas','arroz','saladas','sobremesa','buffet','buffet_infantil','coquetel','ilha_gourmet']],
  ['Bebidas, coffee e estrutura',['bebidas','coffee_break','audio_visual','brinquedoteca']],
  ['Tempos de serviço',['tempo_entrada','tempo_pratos_principais','tempo_sobremesa','tempo_coffee_break','tempo_coquetel','tempo_ilha_gourmet']],
- ['Pagamento',['faturado_ou_antecipado','data_do_faturamento','limite_de_dias_para_pagamento_antes_da_data_reservada','observacoes_sobre_o_pagamento']],
+ ['Reserva (quando aplicável)',['nome_da_reserva','data_da_reserva','horario_inicio_da_reserva','horario_fim_da_reserva','horario_inicio_da_montagem_da_reserva','responsavel']],
+ ['Pagamento e valores adicionais',['faturado_ou_antecipado','data_do_faturamento','limite_de_dias_para_pagamento_antes_da_data_reservada','observacoes_sobre_o_pagamento','politica_de_pagamento_da_loja','valor_extra']],
 ];
 const DOC_FIELD_KEYS=DOC_FIELD_GROUPS.flatMap(x=>x[1]);
 const docFieldValues=values=>Object.fromEntries(DOC_FIELD_KEYS.filter(k=>typeof values?.[k]==='string'&&values[k].length<=1500&&values[k].trim()).map(k=>[k,values[k]]));
+
+const DOC_ACCOUNT_FIELDS=['dados_bancarios','diretor_da_loja','diretor_da_loja_2','e_mail_do_diretor_1','e_mail_do_diretor_2','e_mail_loja'];
+const DOC_CANONICAL_FIELDS=['nome_do_evento','data_do_evento','horario_inicio_do_evento','horario_fim_do_evento','lay_out','quantidade_de_pessoas','tipo_cardapio','salao'];
+function catalogPrice(service){return typeof service?.price==='number'&&Number.isFinite(service.price)&&service.price>0?service.price:null;}
+function catalogCoverage(catalog){
+ const services=Array.isArray(catalog?.services)?catalog.services:[];
+ return {services:services.length,priced:services.filter(x=>catalogPrice(x)!==null).length,fields:(catalog?.fields||[]).length,unclassified:(catalog?.fields||[]).filter(f=>![...DOC_FIELD_KEYS,...DOC_CANONICAL_FIELDS,...DOC_ACCOUNT_FIELDS].includes(f.variable)).map(f=>f.variable)};
+}
+function officialPaymentOptions(catalog,key){
+ const raw=catalog?.[key];
+ return Array.isArray(raw)?[...new Set(raw.map(x=>typeof x==='string'?x:x?.name).filter(x=>typeof x==='string'&&x.trim()&&x.length<=160))]:[];
+}
+
 function docFieldChecks(catalog,values){
  const known=docFieldValues(values);
  return DOC_FIELD_KEYS.filter(k=>k==='tipo_servico'||Object.hasOwn(known,k)).map(key=>{
@@ -180,7 +194,7 @@ function officialPreparationChecks(catalog,r,v){
   ['payment','Condições e meio de pagamento',present(p.payment_terms)&&present(p.payment_method)]
  ].map(([key,label,ok])=>({key,label,ok:!!ok}));
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -219,10 +233,29 @@ function render(){const box=$('content');box.replaceChildren();$('title').textCo
  case 'Vendas':box.append(table(f.filter(r=>['Fechado','Realizado','Contrato enviado','Assinatura cliente','Assinatura diretoria'].includes(r.stage)),eventCols,detail));break;
  case 'Recuperação':box.append(table(f.filter(r=>RECOVERY.includes(r.stage)),eventCols,detail));break;
  case 'Clientes':box.append(table(list.filter(r=>r.kind==='cliente'),[['Nome',r=>r.name],['Telefone',r=>r.phone],['E-mail',r=>r.email],['Data desejada',r=>r.event_date]],detail),el('h2','Conciliação de registros','section-gap'));renderLinks(box);break;
- case 'Pacotes':{const g=el('div',undefined,'packages');for(const p of root.EVENTOS_PACOTES||[]){const c=el('article',undefined,'card');c.append(el('h3',p.nome),el('p',p.resumo||''),el('p',p.servico+' · '+p.duracao+' · mínimo '+p.minPessoas),el('strong',money(p.valorSemana)+' / '+money(p.valorFimSemana)),el('p','Taxa de serviço: '+p.taxaServicoPct+'%','small'));g.append(c);}box.append(g);break;}
+ case 'Pacotes':renderOfficialPackages(box);break;
  case 'Agenda':box.append(table(list.filter(r=>r.kind==='agenda'),[['Data',r=>r.event_date],['Horário',r=>r.event_time],['Atividade',r=>r.name],['Status',r=>r.stage]],detail));break;
  case 'Relatórios':box.append(el('p','Exportação autenticada dos registros filtrados. Funil e calendário são identificados separadamente.'),button('Baixar CSV do filtro',()=>exportCsv(list),'primary'),table(list,eventCols,detail));break;
 }}
+
+function renderOfficialPackages(box){
+ const panel=el('section',undefined,'panel'),out=el('div');
+ panel.append(el('h2','Catálogo DocSales · Recreio'),el('p','Fonte: último catálogo autorizado. Os preços existentes nos eventos não são alterados.','small muted'),out);
+ const legacy=el('details',undefined,'profile-section');legacy.append(el('summary','12 pacotes locais preservados · referência histórica'));
+ const g=el('div',undefined,'packages');
+ for(const p of root.EVENTOS_PACOTES||[]){const c=el('article',undefined,'card');c.append(el('h3',p.nome),el('p',p.servico+' · '+p.duracao+' · mínimo '+p.minPessoas),el('p','Preço comercial não confirmado neste catálogo.','small muted'));g.append(c);}
+ legacy.append(g);box.append(panel,legacy);
+ if(!canLink){out.append(el('p','Catálogo restrito à gerência autorizada.','notice'));return;}
+ const load=async()=>{out.replaceChildren(el('p','Consultando catálogo registrado…'));
+  try{const data=(await req('/rest/v1/ep_docsales_catalog?select=captured_at,catalog&id=eq.recreio'))?.[0];
+   if(!data||!Array.isArray(data.catalog?.services)){out.replaceChildren(el('p','Catálogo indisponível. Nenhum valor antigo será usado automaticamente.','notice'));return;}
+   const c=data.catalog,coverage=catalogCoverage(c);out.replaceChildren(el('p',coverage.services+' serviços · '+coverage.priced+' com preço informado · '+(coverage.services-coverage.priced)+' sem preço · consulta '+new Date(data.captured_at).toLocaleString('pt-BR'),'small muted'));
+   out.append(table(c.services,[['Produto / serviço',x=>x.name],['Preço informado',x=>catalogPrice(x)===null?'Pendente no catálogo':money(catalogPrice(x))],['Origem',()=>isDemoConfig(config)?'Fictício':'DocSales — catálogo registrado']]));
+   out.append(el('p','Preço unitário e incidência de serviço exigem conferência antes de usar. Pacotes locais sem correspondência permanecem pendentes.','notice'));
+  }catch{out.replaceChildren(el('p','Não foi possível consultar o catálogo.','notice'));}
+ };panel.append(button('Consultar catálogo registrado',load));void load();
+}
+
 async function moveStage(r,stage){try{const result=await req('/rest/v1/ep_records?id=eq.'+encodeURIComponent(r.id)+'&revision=eq.'+r.revision,{method:'PATCH',body:{stage},headers:{Prefer:'return=representation'}});if(!result?.length)throw Error('Sem permissão ou registro alterado. Atualize os dados.');await refresh();notice('Etapa atualizada no banco.');}catch(e){notice(e.message);}}
 
 function availabilityOutput(out,result){
@@ -314,7 +347,11 @@ function renderBudget(form,r){
  function section(letter,title){const p=el('section',undefined,'budget-card');const h=el('h3');h.append(el('span',letter,'budget-letter'),el('span',title));p.append(h);layout.append(p);return p;}
  function group(card,key,label){const box=el('div',undefined,'budget-person');box.append(el('h4',label));const fields={};for(const [k,name] of [['qty','Quantidade'],['price','Valor por pessoa (sem taxa)'],['rate','Taxa de serviço (%)']]){const l=input(name,'fin_'+key+'_'+k,values[key][k]);l.lastChild.inputMode=k==='qty'?'numeric':'decimal';fields[k]=l.lastChild;box.append(l);}fields.total=el('strong','—');box.append(fields.total);groups[key]=fields;card.append(box);}
  const A=section('A','Contrato base');group(A,'adults','Adultos');group(A,'children','Crianças');
- A.append(button('Usar valor adulto do pacote',()=>{const p=(root.EVENTOS_PACOTES||[]).find(x=>x.nome===form.elements.package?.value),date=form.elements.event_date?.value;if(!p||!validDate(date)){msg.textContent='Selecione pacote e data válida.';return;}const day=new Date(date+'T12:00:00Z').getUTCDay();groups.adults.price.value=day===0||day===6?p.valorFimSemana:p.valorSemana;groups.adults.rate.value=p.taxaServicoPct;dirty=true;update();}));
+ const quote=el('p','Selecione pacote e data para consultar preço do DocSales.','small muted'),applyPrice=button('Aplicar preço consultado como valor sem taxa',()=>{const current=[form.elements.package?.value,form.elements.event_date?.value].join('|');if(!reference||current!==reference.key){quote.textContent='Consulte novamente o preço para este pacote e data.';return;}groups.adults.price.value=reference.price;dirty=true;update();quote.textContent='Valor de referência aplicado à linha de adulto. Confira se o preço de origem é sem taxa; a taxa e as demais linhas permanecem inalteradas.';});
+ let reference=null;applyPrice.disabled=true;
+ const consultPrice=button('Consultar preço DocSales',async()=>{reference=null;applyPrice.disabled=true;const packageName=form.elements.package?.value,date=form.elements.event_date?.value,key=[packageName,date].join('|');if(!packageName||!validDate(date)){quote.textContent='Selecione pacote e data válida.';return;}if(!canLink||r.scope!=='recreio'){quote.textContent='Catálogo autorizado indisponível.';return;}consultPrice.disabled=true;quote.textContent='Consultando…';try{const snapshot=(await req('/rest/v1/ep_docsales_catalog?select=captured_at,catalog&id=eq.recreio'))?.[0];const match=officialCatalogMatch(snapshot?.catalog,{package:packageName,event_date:date});const price=catalogPrice(match);if([form.elements.package?.value,form.elements.event_date?.value].join('|')!==key)return;if(!match){quote.textContent='Sem produto correspondente confirmado. Preencha apenas valor comercial autorizado.';return;}if(price===null){quote.textContent=match.name+' · preço ausente no catálogo. Não será usado valor antigo.';return;}reference={key,price};quote.textContent=match.name+' · '+money(price)+' · confira se o preço é por adulto e sem taxa antes de aplicar.';applyPrice.disabled=false;}catch{quote.textContent='Consulta indisponível; orçamento preservado.';}finally{consultPrice.disabled=false;}});
+ for(const key of ['package','event_date'])form.elements[key]?.addEventListener('change',()=>{reference=null;applyPrice.disabled=true;quote.textContent='Pacote ou data alterado. Consulte novamente o preço.';});
+ A.append(consultPrice,quote,applyPrice);
  const B=section('B','Pessoas excedentes');group(B,'extra_adults','Adultos excedentes');group(B,'extra_children','Crianças excedentes');
  const C=section('C','Consumos extras'),extraWrap=el('div',undefined,'budget-extras');C.append(extraWrap);
  const add=button('+ Adicionar extra',()=>{addExtra({description:'',unit:'pessoa',qty:1,price:'',service:true},true);dirty=true;update();});
@@ -361,7 +398,7 @@ function renderDocFieldIntake(host,r,fields){
     }else{
      const l=el('label',label),input=el(options.length?'select':'input');
      if(options.length){const first=el('option','Selecione');first.value='';input.append(first);for(const opt of [...new Set([...options,...(prior?[prior]:[])])]){const o=el('option',opt+(options.includes(opt)?'':' · não consta no catálogo atual'));o.value=opt;input.append(o);}}
-     else{input.type=key==='horario_inicio_da_montagem_do_evento'?'time':key==='data_do_faturamento'?'date':'text';input.maxLength=1500;}
+     else{input.type=key.startsWith('horario_')?'time':key.startsWith('data_')?'date':'text';input.maxLength=1500;}
      input.value=prior;input.addEventListener('input',()=>{values[key]=input.value;});input.addEventListener('change',()=>{values[key]=input.value;});l.append(input);grid.append(l);
     }
    }
@@ -380,12 +417,13 @@ function renderDocFieldIntake(host,r,fields){
 }
 
 function renderProfileFields(f,form,r){
- const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid');
- for(const [k,label] of PROFILE_FIELDS){const l=el('label',label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);g.append(l);}
+ const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid'),pay=el('details',undefined,'wide profile-section'),payGrid=el('div',undefined,'form-grid');pay.open=true;pay.append(el('summary','Forma e condição de pagamento'),el('p','Informe meio de pagamento, sinal, saldo, parcelas e vencimentos negociados. Não há forma ou condição presumida.','small muted'),payGrid);
+ for(const [k,label] of PROFILE_FIELDS){const l=el('label',label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);(['payment_method','payment_terms'].includes(k)?payGrid:g).append(l);}
  const msg=el('p','Selecione o pacote e confira o cardápio contratado. Os demais pacotes precisam ser detalhados.','small');
  const apply=()=>{const preset=MENU_PRESETS[f.querySelector('[name=package]').value];if(!preset){msg.textContent='Cardápio detalhado não disponível para este pacote. Preencha os itens manualmente.';return;}for(const [k] of MENU_KEYS)fields[k].value=preset[k]||'';if(preset.child_age)fields.child_age.value=preset.child_age;msg.textContent='Cardápio operacional de referência aplicado. Confira as inclusões antes de salvar.';};
  const select=f.querySelector('[name=package]');select.addEventListener('change',()=>{if(MENU_KEYS.every(([k])=>!fields[k].value))apply();else msg.textContent='O pacote mudou. Confira o menu ou clique em aplicar cardápio de referência.';});
- sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec);
+ sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec,pay);
+ const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');pay.append(paymentNote);if(canLink&&r.scope==='recreio')req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio').then(res=>{const c=res?.[0]?.catalog;for(const [field,key] of [['payment_method','payment_methods'],['payment_terms','payment_conditions']]){const choices=officialPaymentOptions(c,key);if(!choices.length)continue;const picker=el('select');picker.append(el('option','Selecionar opção registrada'));for(const name of choices){const o=el('option',name);o.value=name;picker.append(o);}picker.addEventListener('change',()=>{if(choices.includes(picker.value))fields[field].value=picker.value;});fields[field].parentElement.append(picker);}const methods=officialPaymentOptions(c,'payment_methods'),conditions=officialPaymentOptions(c,'payment_conditions');paymentNote.textContent=methods.length&&conditions.length?'Formas e condições registradas disponíveis.': 'Lista oficial de formas/condições incompleta. Preenchimento manual deve ser conferido no DocSales.';}).catch(()=>{});
  if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
  const official=renderDocFieldIntake(f,r,fields);return {read:()=>profileFor({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()})};
 }
@@ -419,11 +457,11 @@ function renderDocSalesPreparation(host,r,v,error){
     if(complete===checks.length)review.append(el('p','Cadastro preenchido. A geração oficial ainda depende da confirmação da API.','small'));
     review.append(el('p','A conferência é local; não envia dados, não confirma a minuta e não verifica a validade jurídica.','small muted'));
     out.append(review);
-    const mapped=officialMappedFields(r,v);
+    const coverage=catalogCoverage(data);out.append(el('p','Cobertura do catálogo: '+coverage.fields+' campos; '+coverage.unclassified.length+' sem classificação. Dados bancários, diretores e e-mails da loja permanecem no modelo oficial.','small muted'));const mapped=officialMappedFields(r,v);
     const fields=el('details');fields.append(el('summary','Conferir dados do evento e campos oficiais ('+data.fields.length+')'));
     for(const field of data.fields){
      const b=el('div',undefined,'card'),value=mapped[field.variable];
-     b.append(el('strong',field.label||field.name),el('p',field.variable+' · '+field.field_type,'small muted'));
+     b.append(el('strong',field.label||field.name),el('p',field.variable+' · '+field.field_type,'small muted'));if(DOC_ACCOUNT_FIELDS.includes(field.variable))b.append(el('p','Configuração da conta/modelo — mantida no DocSales; não preencher por evento.','small muted'));
      if(value!==undefined&&value!==null&&String(value).trim()){
       b.append(el('p',String(value),'small'));
       if(['salao','tipo_cardapio'].includes(field.variable)&&!field.options.some(o=>catalogNorm(o)===catalogNorm(value)))b.append(el('p','Opção diferente do catálogo: exige mapeamento antes de emitir.','notice'));
