@@ -291,6 +291,25 @@ function renderDocSalesPreparation(host,r,v,error){
  }
  panel.append(facts,el('p','Modelo oficial e campos personalizados: aguardando consulta autenticada ao catálogo do DocSales. Nenhuma prévia contratual local será utilizada.','notice'));
  if(error)panel.append(el('p',error,'small'));
+ if(canLink&&r.scope==='recreio'){
+  const catalog=el('div',undefined,'panel'),out=el('div',undefined,'muted');
+  out.setAttribute('role','status');out.setAttribute('aria-live','polite');
+  const lookup=button('Consultar cadastro do DocSales',async()=>{
+   lookup.disabled=true;out.replaceChildren(el('p','Consultando cadastro oficial…'));
+   try{
+    const result=await req('/functions/v1/ep-docsales-catalog',{method:'POST',body:{}});
+    const states={credential_missing:'Credencial DocGen ainda não configurada no servidor.',provider_denied:'A credencial não possui acesso ao cadastro DocSales. Verifique a modalidade e as permissões.',endpoint_unavailable:'Endpoint de cadastro indisponível nesta conta.',rate_limited:'Limite de consultas atingido. Não será feita nova tentativa automática.',unavailable:'Não foi possível consultar o DocSales agora.',schema_unrecognized:'O DocSales respondeu, mas o formato do cadastro ainda precisa ser validado.',demo_only:'Demonstração privada: não há conexão com a conta real DocSales.'};
+    if(result?.state!=='catalog_read'){out.replaceChildren(el('p',states[result?.state]||'Consulta não confirmada.','notice'));return;}
+    out.replaceChildren(el('p','Catálogo consultado. Os modelos ainda precisam ser mapeados por ID; a emissão permanece desativada.'));
+    for(const [k,label] of [['models','Modelos de contrato'],['products','Produtos e serviços'],['fields','Campos personalizados'],['payment','Pagamento'],['signers','Regras de assinatura']]){
+     const category=result.categories?.[k];if(!category)continue;const block=el('section');block.append(el('h4',label),el('p',category.recognized?String(category.count)+' registros no cadastro':'Estrutura ainda não reconhecida.','small'));
+     for(const item of (category.items||[]).slice(0,100))block.append(el('p',String(item.name)+' · ID '+String(item.id),'small'));
+     out.append(block);
+    }
+   }catch(e){out.replaceChildren(el('p',e.message,'notice'));}finally{lookup.disabled=false;}
+  });
+  catalog.append(el('h3','Catálogo e mapeamento'),el('p','Consulta somente leitura, restrita à gerência. Não gera nem envia contratos.','small'),lookup,out);panel.append(catalog);
+ }
  const actions=el('div',undefined,'os-actions');
  for(const label of ['Visualizar contrato oficial','Gerar / enviar contrato']){const b=button(label,()=>{},'primary');b.disabled=true;actions.append(b);}
  panel.append(actions,el('p','Ações de emissão desativadas nesta homologação. Documentos já vinculados continuam disponíveis na seção abaixo.','small'));host.append(panel);
