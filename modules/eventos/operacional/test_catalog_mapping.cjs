@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const {officialCatalogMatch,officialMappedFields}=require('./app.js');
+const catalog={services:[{id:1,name:'Pérola (Seg a Sex)- 2027',price:100},{id:2,name:'Pérola- Sáb e Dom (2027)',price:120},{id:3,name:'Premium (Seg a Sex) 2026',price:null}]};
+assert.equal(officialCatalogMatch(catalog,{package:'Pérola',event_date:'2027-01-04'}).id,1);
+assert.equal(officialCatalogMatch(catalog,{package:'Pérola',event_date:'2027-01-02'}).id,2);
+assert.equal(officialCatalogMatch(catalog,{package:'Pérola',event_date:'2028-01-04'}),null);
+assert.equal(officialCatalogMatch(catalog,{package:'Mini Coffee + Pérola',event_date:'2027-01-04'}),null);
+assert.equal(officialCatalogMatch(catalog,{package:'Pérola',event_date:'2027-02-30'}),null);
+assert.equal(officialCatalogMatch({services:[...catalog.services,catalog.services[0]]},{package:'Pérola',event_date:'2027-01-04'}),null);
+assert.equal(officialMappedFields({guests:'10',room:'Loja inteira',contract_profile:{layout:'Auditório'}},{guests:12}).quantidade_de_pessoas,12);
+assert.equal(officialMappedFields({room:'Loja inteira'},null).salao,'Loja inteira');
+console.log('PASS: semana/fim de semana, ano, ausência de serviço, ambiguidade, data inválida, convidados atualizados e salão sem conversão.');
