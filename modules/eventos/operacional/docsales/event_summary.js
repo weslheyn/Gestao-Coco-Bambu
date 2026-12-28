@@ -32,6 +32,31 @@ function generate(r){
  const start=pdf.length;pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n';
  return Uint8Array.from(pdf,c=>c.charCodeAt(0));
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={generate};
-else root.EP_SUMMARY={generate};
+function serviceOrderLines(order){
+ if(!order||!order.snapshot||!order.planning)throw Error('Salve a ordem de serviço antes de gerar o PDF.');
+ const r=order.snapshot,p=order.planning,g=r.groups||{},lines=[];
+ const section=(title,fields)=>{lines.push({title});for(const [label,value] of fields){const text=String(value??'').trim()||'Não informado';for(const paragraph of text.split(/\r?\n/)){const wrapped=wrap(label+': '+paragraph,76);wrapped.forEach(x=>lines.push({text:x}));}}};
+ section('EVENTO E CONTRATANTE',[['Evento',r.event_type],['Contratante',r.name],['Telefone',r.phone],['Data',r.event_date],['Horário / turno',[r.event_time,r.shift].filter(Boolean).join(' / ')],['Salão',r.room],['Pacote',r.package],['Convidados',r.guests],['Adultos',g.adults],['Crianças',g.children],['Adultos excedentes',g.extra_adults],['Crianças excedentes',g.extra_children],['Ajustes operacionais (não alteram contrato)',p.guest_adjustments]]);
+ section('COZINHA',[['Cardápio',p.menu],['Restrições alimentares',p.food_restrictions],['Orientações',p.kitchen_notes]]);
+ section('BAR E EXTRAS',[['Extras contratados',(r.extras||[]).map(x=>x.description+' — '+x.qty+' '+x.unit).join('; ')||'Nenhum extra discriminado'],['Orientações',p.bar_notes]]);
+ section('SALÃO E MONTAGEM',[['Formato',p.layout],['Mesas',p.tables],['Lugares',p.seats],['Montagem pronta até',p.ready_by],['Decoração e materiais',p.decor_materials],['Equipamentos',p.equipment]]);
+ section('CRONOGRAMA E EQUIPE',[['Cronograma',p.schedule],['Equipe',p.team],['Responsáveis',p.responsibles],['Observações gerais',p.general_notes]]);
+ return lines;
+}
+function generateOS(order){
+ const lines=serviceOrderLines(order),pages=[];let page=[];
+ for(let i=0;i<lines.length;i++){const l=lines[i];if(page.length>=36||(l.title&&page.length>=35)){pages.push(page);page=[];}page.push(l);}if(page.length)pages.push(page);
+ const objs=['<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+ const ids=[],t=(x,y,size,s,b=false)=>'BT /F'+(b?'2':'1')+' '+size+' Tf '+x+' '+y+' Td ('+literal(s)+') Tj ET\n';
+ const approved=['Fechado','Realizado'].includes(order.snapshot.stage);
+ const date=new Date(order.created_at);const formatted=Number.isFinite(date.getTime())?date.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Não informado';
+ pages.forEach((page,index)=>{const id=objs.length+1;ids.push(id);let stream='0.176 0.106 0.071 rg\n'+t(44,790,19,'COCO BAMBU | RECREIO',true)+t(44,764,16,'ORDEM DE SERVIÇO - EVENTOS',true)+t(44,743,10,'OS '+String(order.record_id).slice(0,8).toUpperCase()+' | Revisão '+order.revision+' | '+(approved?'CONFIRMADO':'PRELIMINAR'))+t(44,726,9,'Atualização: '+formatted)+'0.72 0.47 0.21 RG 44 714 m 551 714 l S\n';
+ page.forEach((line,i)=>{const y=690-i*16;if(line.title)stream+='0.96 0.93 0.88 rg 44 '+(y-4)+' 507 16 re f\n0.176 0.106 0.071 rg\n'+t(50,y,10,line.title,true);else stream+='0.15 0.10 0.07 rg\n'+t(50,y,10,line.text);});
+ stream+=t(44,78,9,'USO INTERNO - COZINHA, SALÃO, BAR E GERÊNCIA',true)+t(44,61,9,'Página '+(index+1)+' / '+pages.length);
+ objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(id+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');});
+ objs[1]='<< /Type /Pages /Kids ['+ids.map(i=>i+' 0 R').join(' ')+'] /Count '+ids.length+' >>';
+ let pdf='%PDF-1.4\n';const offsets=[0];objs.forEach((o,i)=>{offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';});const start=pdf.length;pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n';return Uint8Array.from(pdf,c=>c.charCodeAt(0));
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={generate,generateOS,serviceOrderLines};
+else root.EP_SUMMARY={generate,generateOS,serviceOrderLines};
 })(typeof window==='undefined'?globalThis:window);
