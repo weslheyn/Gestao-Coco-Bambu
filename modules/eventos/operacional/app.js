@@ -13,7 +13,8 @@ const calc=rows=>{const f=rows.filter(r=>r.kind==='funil');const done=f.filter(r
 const safeDraft=(kind,scope)=>({kind,scope,name:'',phone:'',email:'',event_date:'',event_time:'',room:'',shift:'',event_type:'',package:'',guests:'',amount:null,stage:kind==='funil'?'Lead':'',notes:''});
 const editableFields=['name','phone','email','event_date','event_time','room','shift','event_type','package','guests','amount','stage','notes'];
 const patchFor=r=>Object.fromEntries(editableFields.map(k=>[k,r[k]]));
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft};return;}
+const otpRequestBody=email=>({email:String(email).trim(),create_user:false});
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth=new Date().toISOString().slice(0,7);
 let token='', rows=[], links=[], contracts=[], drafts=[], tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -111,7 +112,7 @@ function renderDocuments(c,r){
 }
 function exportCsv(list){const keys=['kind','name','event_date','scope','room','stage','amount','phone'];const text=[keys.join(';'),...list.map(r=>keys.map(k=>csvCell(r[k])).join(';'))].join('\n');const url=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=url;a.download='eventos-homologacao.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 for(const t of TABS)$('nav').append(button(t,()=>{tab=t;render();}));
-$('login-form').addEventListener('submit',async e=>{e.preventDefault();try{const redirect=location.origin+location.pathname;if(!/^https:\/\//.test(redirect)&&location.hostname!=='localhost')throw Error('A autenticação requer origem HTTPS autorizada.');await req('/auth/v1/otp?redirect_to='+encodeURIComponent(redirect),{auth:false,method:'POST',body:{email:$('email').value.trim(),create_user:true}});loginMsg('Se autorizado, verifique seu e-mail. Abra o link de acesso ou informe o código recebido.');$('otp-form').hidden=false;}catch(e){loginMsg(e.message);}});
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();try{const redirect=location.origin+location.pathname;if(!/^https:\/\//.test(redirect)&&location.hostname!=='localhost')throw Error('A autenticação requer origem HTTPS autorizada.');await req('/auth/v1/otp?redirect_to='+encodeURIComponent(redirect),{auth:false,method:'POST',body:otpRequestBody($('email').value)});loginMsg('Se autorizado, verifique seu e-mail. Abra o link de acesso ou informe o código recebido.');$('otp-form').hidden=false;}catch{loginMsg('Não foi possível confirmar o envio. Verifique seu e-mail e tente novamente mais tarde. O acesso é restrito a contas cadastradas.');}});
 $('otp-form').addEventListener('submit',async e=>{e.preventDefault();try{const x=await req('/auth/v1/verify',{auth:false,method:'POST',body:{email:$('email').value.trim(),token:$('otp').value.trim(),type:'email'}});await acceptToken(x.access_token,x.expires_in);}catch(e){clear();loginMsg(e.message);}});
 $('logout').addEventListener('click',async()=>{try{await req('/auth/v1/logout',{method:'POST'});}catch{}finally{clear();loginMsg('Sessão encerrada.');}});
 $('reload').addEventListener('click',()=>refresh().catch(e=>notice(e.message)));for(const id of ['scope','start','end','search'])$(id).addEventListener('input',render);
