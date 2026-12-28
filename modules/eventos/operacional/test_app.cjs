@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft}=require('./app.js');
+assert.equal(STAGES.length,11);assert.equal(TABS.length,9);assert.equal(new Set(STAGES).size,11);
+const fake=[{id:'a',kind:'funil',scope:'barra',stage:'Fechado',amount:'100.00',name:'Fictício',event_date:'2027-01-01'},{id:'b',kind:'calendario',scope:'barra',stage:'Fechado',amount:100,name:'Fictício',event_date:'2027-01-01'},{id:'c',kind:'cliente',scope:'pendente',name:'Outro',event_date:''}];
+assert.deepEqual(calc(fake),{opportunities:1,closed:1,confirmedValue:100,forecast:0,calendar:1,clients:1});
+assert.equal(filterRows(fake,{scope:'barra',search:'fictício',start:'2027-01-01',end:'2027-01-01'}).length,2);
+assert.equal(filterRows(fake,{start:'2027-01-01'}).length,2);
+assert.equal(csvCell('=1+1'),'"\'=1+1"');
+assert.equal(csvCell('hello "x"'),'"hello ""x"""');
+assert.equal(safeDraft('funil','barra').stage,'Lead');
+assert(!('scope' in patchFor({...fake[0],scope:'recreio'})));
+assert(!('id' in patchFor(fake[0])));
+assert(RECOVERY.includes('Cancelado'));
+console.log('PASS: 11 etapas, nove áreas, filtros, cálculo sem duplicidade, CSV seguro, patch sem alteração de unidade/ID.');
