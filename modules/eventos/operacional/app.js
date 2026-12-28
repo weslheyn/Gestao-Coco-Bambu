@@ -141,7 +141,7 @@ function docFieldChecks(catalog,values){
  return DOC_FIELD_KEYS.filter(k=>k==='tipo_servico'||Object.hasOwn(known,k)).map(key=>{
   const f=catalog?.fields?.find(x=>x.variable===key),value=known[key]||'';
   const options=Array.isArray(f?.options)?f.options.map(String):[];
-  const valid=!!f&&!!value.trim()&&(!['lov','lomv'].includes(f?.field_type)||options.length>0)&&(!options.length||value.split('\n').every(v=>options.includes(v)))&&(f?.field_type!=='lov'||!value.includes('\n'));
+  let format=true;if(['decimal','number'].includes(f?.field_type)){try{format=Number.isFinite(parseFinanceNumber(value));}catch{format=false;}}if(key.startsWith('horario_'))format=/^([01]\d|2[0-3]):[0-5]\d$/.test(value);if(key.startsWith('data_'))format=validDate(value);const valid=!!f&&!!value.trim()&&format&&(!['lov','lomv'].includes(f?.field_type)||options.length>0)&&(!options.length||value.split('\n').every(v=>options.includes(v)))&&(f?.field_type!=='lov'||!value.includes('\n'));
   return {key,label:f?.label||key,ok:valid};
  });
 }
@@ -385,7 +385,7 @@ function renderDocFieldIntake(host,r,fields){
    for(const key of keys){
     const field=data.fields.find(x=>x.variable===key);if(!field)continue;
     const options=Array.isArray(field.options)?[...new Set(field.options.map(String))]:[];
-    const label=field.label||key;const prior=values[key]||'';
+    const label=(field.label||key)+(['valor_extra','custo_do_salao'].includes(key)?' (campo DocSales; não altera orçamento)':'');const prior=values[key]||'';
     if(field.field_type==='lomv'&&options.length){
      const outer=el('details',undefined,'profile-section');const summary=el('summary',label);outer.append(summary);
      const selected=new Set(prior?prior.split('\n'):[]);const list=el('div');
@@ -451,7 +451,7 @@ function renderDocSalesPreparation(host,r,v,error){
     const service=officialCatalogMatch(data,r);
     out.append(el('h4','Serviço correspondente ao pacote e à data'),el('p',service?service.name+' · ID '+service.id:'Sem produto correspondente confirmado. O pacote atual permanece preservado.','notice'));
     if(service&&Number.isFinite(service.price))out.append(el('p','Preço de referência do catálogo: '+money(service.price)+' (não altera o orçamento).','small'));
-    const checks=[...officialPreparationChecks(data,r,v),...docFieldChecks(data,r.contract_profile?.docsales_fields)],complete=checks.filter(q=>q.ok).length;
+    const checks=[...officialPreparationChecks(data,r,v),...docFieldChecks(data,r.contract_profile?.docsales_fields),{label:'Preço de referência informado no catálogo',ok:catalogPrice(service)!==null},{label:'Forma de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_methods').includes(r.contract_profile?.payment_method)},{label:'Condição de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_conditions').includes(r.contract_profile?.payment_terms)}],complete=checks.filter(q=>q.ok).length;
     const review=el('details',undefined,'card');review.append(el('summary','Conferência do cadastro · '+complete+'/'+checks.length+' itens informados'));
     if(complete<checks.length){review.open=true;for(const check of checks.filter(q=>!q.ok))review.append(el('p','A conferir: '+check.label,'small'));}
     if(complete===checks.length)review.append(el('p','Cadastro preenchido. A geração oficial ainda depende da confirmação da API.','small'));
