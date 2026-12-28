@@ -1,41 +1,41 @@
-# Migração de Eventos — preparação isolada (28/12/2026)
+# Migração Eventos Premium — homologação v2
 
-**Não executar em produção nem publicar.** O importador não acessa rede, não modifica Firebase e não se conecta ao Supabase. O banco de destino não foi alterado. Não coloque JSON, SQL gerado, PDFs, tokens ou dados pessoais neste repositório (nem em GitHub Pages).
+**Não publicar, mesclar ou executar em produção.** O pipeline offline lê o backup integral do Firebase e seleciona exclusivamente eventos_premium, calendario_eventos e clientes_cadastro. Nunca anexar backup, SQL gerado, IDs reais, PDFs, chaves ou logs com dados pessoais ao GitHub. O módulo de prévia continua desconectado do banco.
 
-## Evidência e limites
+## Estrutura e preservação
 
-Firebase Console: projeto coco-bambu-presenca, Realtime Database, nós eventos_premium e calendario_eventos confirmados. A navegação mostrou eventos_premium/eventos; também há clientes_cadastro na análise anterior do código legado, que precisa de exportação separada e autorização para o backup completo. Em ambos os nós solicitados, a ação Exportar o JSON foi acionada; o navegador não entregou arquivo verificável (timeouts de 30 s e 15 s). Portanto não há backup comprovado, contagem integral de dados reais ou validação de vínculos reais. Não importar antes de receber os dois arquivos e conferir caminho, tamanho e SHA-256. O código do módulo anterior é evidência de campos possíveis, não prova de todos os campos em produção.
+- eventos_premium/eventos/{id}: registro individual, tipo funil.
+- calendario_eventos/{ano}/eventos/{id}: registro individual, tipo calendario; ano mantido no caminho original.
+- clientes_cadastro/{id}: registro individual, tipo cliente.
+- Outros filhos das raízes selecionadas e metadados de cada ano: tipo metadata, preservados como subárvores integrais.
+- A origem, chave, payload JSON e fingerprint do lote são mantidos em schema privado. O importador valida os IDs e reconstrói as três raízes, comparando hashes do JSON canônico antes de gerar SQL. Números decimais são preservados via Decimal. O import não arredonda nem recalcula valores históricos.
+- O SQL carrega em tabela temporária, insere sem sobrescrever, verifica igualdade JSONB registro por registro e confere contagens na mesma transação. O mesmo lote é idempotente. Snapshots diferentes permanecem separados, portanto não somar lotes para indicadores.
+- Não há fusão de clientes nem eventos. Sugestões exigem mesma data e telefone completo normalizado ou nome completo normalizado. Todos os vínculos ficam pendentes. Multiplicidade e divergência de unidade são sinalizadas; nenhuma delas autoriza vínculo automático. Campos ausentes não são inventados. Não somar funil e calendário para faturamento.
 
-## Mapeamento preliminar
+## Execução offline
 
-| Caminho | Destino privado | Campos observados no código |
-|---|---|---|
-| eventos_premium/eventos/{id} | source_records, root=eventos_premium, source_key=eventos/{id} | cliente, telefone, email, data, horário, unidade, tipo, turno, pessoas, pacote, status, valorPessoa, valorTotal, valorEstimado, contratoBase/Servico/Total, excedentes, extras, gorjeta, diretores, timestamps; preservar todos os campos inclusive desconhecidos |
-| eventos_premium/outros | source_records com prefixo meta/ | preservação integral, sem presumir estrutura |
-| calendario_eventos/{id} | source_records | esquema a confirmar com exportação; payload integral |
-| clientes_cadastro/{id} | source_records opcional | nome, telefone, email, cpfCnpj, razaoSocial, eventoId e outros |
-| contratos futuros | contracts | ID externo, evento de origem, estado, caminho privado do PDF e SHA-256 |
+Em diretório privado, fora de qualquer Git checkout:
 
-Não deduplicar clientes por nome/telefone, não recalcular históricos, não presumir unidade nem alterar etapas. A chave Firebase e payload são preservados. Cada snapshot tem fingerprint dos bytes dos arquivos e armazena registros separados por batch. Não ligar o calendário à força por nome/data. Próxima etapa é reconciliar IDs, status, montantes, pacote/salão, histórico, duplicatas e registros órfãos; gerar modelo operacional normalizado somente após revisão. Os 12 pacotes continuam no catálogo versionado existente.
+```sh
+python3 modules/eventos/migration/prepare.py --backup /privado/firebase.json
+python3 modules/eventos/migration/prepare.py --backup /privado/firebase.json --private-sql /privado/import.sql
+```
 
-## Uso local
+O SQL gerado contém dados pessoais em base64 reversível; não é criptografia. Deve ficar em local protegido e nunca ser enviado ao GitHub. Usar exclusivamente conexão confirmada do ambiente isolado; aplicar schema.sql antes do import. O arquivo SQL é criado com permissões 0600 e não sobrescreve saída existente.
 
-1. Console Firebase -> Realtime Database -> selecionar cada nó -> menu -> Exportar o JSON. Salvar em diretório privado fora do Git, com acesso restrito. Conferir que o JSON de eventos_premium contém a chave eventos, que o de calendario_eventos contém somente os filhos do nó e que o download não é HTML/erro.
-2. Rodar `python3 modules/eventos/migration/prepare.py --eventos /local/privado/eventos_premium.json --calendario /local/privado/calendario_eventos.json`. O relatório contém hashes, quantidades e presença de campos conhecidos, não valores de clientes. O parâmetro opcional --clientes permite exportação adicional autorizada.
-3. Somente após revisar o relatório, usar --private-sql /local/privado/import.sql (arquivo novo, modo 0600). Contém PII reversível, **não enviar ao Git**.
-4. Em Postgres/Supabase de homologação descartável, aplicar schema.sql e então import.sql, usando conexão verificada do ambiente isolado. Não executar via frontend. Transações, contagem integral e importação repetível são propostas; execução PostgreSQL e RLS ainda precisam de teste em ambiente real isolado.
-5. Comparar contagem por origem, hashes originais, IDs, valores, todos os campos e vínculos; nenhum merge/main antes de aprovação. Manter o Firebase intacto.
+## Homologação efetivamente executada
 
-## Segurança de acesso
+- Projeto Supabase separado Eventos-Premium-Homologacao (São Paulo), criado após autorização expressa para custo zero; custo consultado de US$ 0/mês. Nenhum SQL foi executado no projeto do Caixa.
+- Import a partir do backup real: 97 funil, 539 calendário (512 de 2026 e 27 de 2027), 130 clientes e 1 objeto de metadados do calendário. Total 767 linhas, das quais 766 são registros operacionais. Todos os campos internos preservados.
+- Reconstrução local das três raízes: igualdade dos hashes. SQL executado duas vezes com verificação de igualdade de payload e contagens, sem duplicação: um lote, zero IDs inconsistentes; soma decimal bruta do funil igual à origem (não é faturamento confirmado).
+- 84 sugestões pendentes: 15 funil/calendário, 52 cliente/funil, 17 cliente/calendário. Destas, 14 são ambíguas e 14 têm divergência literal de unidade (categorias podem se sobrepor). Não houve confirmação de nenhum vínculo.
+- RLS ligado nas quatro tabelas; anon e authenticated sem SELECT e sem USAGE no schema. Advisor de segurança retornou quatro avisos INFO por RLS sem policies, esperado para staging bloqueado. Tabelas privadas, nenhum contrato enviado ou cadastrado.
+- Testes unitários: `cd modules/eventos/migration && python3 -m unittest -v test_prepare.py` (8 casos aprovados). Teste de reexecução e contagens no PostgreSQL real separado aprovado.
 
-Schema privado e regras inicialmente fechadas; não há políticas de acesso público. Não expor por Data API. Antes de ligar o site, aprovar associação usuário/unidade e papéis, criar APIs autenticadas, RLS e testes negativos. Bucket de contratos privado (a criar somente na homologação aprovada), URLs assinadas de curta duração, download autorizado por evento. Nenhum segredo no JavaScript público.
+## Próximos passos / limites
 
-## DocSales
+Este schema é staging, não o banco operacional final. Aprovar conciliação humana com acesso autenticado por unidade e papéis; criar modelo operacional e APIs privadas com RLS e validação por evento; tratar status históricos e valores em branco sem inventar dados; manter catálogo original de 12 pacotes. Nenhum dado real deve ser exibido no GitHub Pages. Definir conflitos entre funil, calendário e cliente antes de alimentar indicadores. Preservar arquivos de origem; novos registros após a exportação exigem novo snapshot e revisão de diferenças. Não conectar frontend ou publicar antes de aprovação.
 
-Documentação oficial: https://www.docsales.com.br/esign-as-a-service/ descreve envio de PDF, assinaturas por email/WhatsApp, REST e webhooks. https://ajuda.docsales.com/veja-como-funciona-api-webservice-docsales/ descreve API de documentos de venda, token em Configurações > Integrações; documentação técnica https://web.docsales.com/api-docs/index.html. A documentação de vendas antiga distingue criação de envio; confirmar qual produto/plano está ativo na conta, endpoints, autenticação, templates, signatários, ordem, assinatura do webhook, download do PDF e custos. Não assumir que API de vendas permite envio automático.
+DocSales: https://www.docsales.com.br/esign-as-a-service/ e https://web.docsales.com/api-docs/index.html. Confirmar modalidade da conta, autenticação, templates, assinatura do webhook, PDF e custos; manter segredos somente no backend. Planejar função autenticada, envio idempotente, callback verificado, download do PDF assinado para bucket privado e vínculo ao evento. A tabela contracts está vazia; integração e bucket ainda não implementados. Não executar envio real em homologação.
 
-Fluxo planejado: função backend autentica operador e autorização por unidade, gera PDF com modelo aprovado, envia a API DocSales com chave secreta do servidor, registra ID externo e status; webhook autenticado e idempotente consulta status oficial e baixa PDF assinado, verifica tipo e checksum, grava no bucket privado e vincula ao evento. Não marcar assinado sem PDF verificado; não reenviar por retry sem idempotência/reconciliação. Não executar chamadas reais nesta fase. Testes com mock e ambiente DocSales sandbox (se disponível) dependem de documentação e autorização da conta.
-
-## Testes
-
-`cd modules/eventos/migration && python3 -m unittest -v test_prepare.py` — dados exclusivamente fictícios, incluindo caracteres especiais, valor zero, array esparso, chaves duplicadas, contagem, preservação do payload e reexecução determinística. SQL não validado em servidor PostgreSQL; não usar como migração definitiva.
+Referências: https://supabase.com/docs/guides/api/securing-your-api ; https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy
