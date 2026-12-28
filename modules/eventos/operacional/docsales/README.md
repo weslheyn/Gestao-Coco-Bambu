@@ -26,3 +26,6 @@ The isolated function was deployed with verify_jwt=true. Secrets are environment
 
 ## Solicitação de vínculo de documento existente
 A migração `link_requests.sql` adiciona fila de metadados exclusiva da gerência geral com escrita. A interface registra o ID canônico e revisão do evento. Solicitar conferência não associa automaticamente, não consulta o provedor e não permite download. Aprovação de identidade do contrato e vínculo real continuam pendentes. Ver ../../docs/HOMOLOGACAO_VINCULOS_DOCSALES_2026-12-28.md.
+
+## Verificação de vínculo
+`verify_link.sql` é posterior a link_requests.sql. A função isolada ep-docsales-link usa link_index.ts (implantado como index.ts), link_handler.mjs e adapter.mjs. O GET DocSales deve devolver id e deal_id exato do evento; ausência/divergência mantém pendência. O RPC final exige service_role, revalida gerente e revisão e não persiste PDF. Ver ../../docs/HOMOLOGACAO_VERIFICACAO_DOCSALES_2026-12-28.md. A resposta real de documento existente ainda precisa validação.

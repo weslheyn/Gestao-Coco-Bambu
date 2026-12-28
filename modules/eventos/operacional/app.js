@@ -68,7 +68,7 @@ async function req(path,{method='GET',body,auth=true,headers={}}={}){
  if(auth&&(!token||Date.now()>=expiry)){clear();throw Error('Sessão expirada. Entre novamente.');}
  const h={apikey:config.key,...headers};if(auth)h.Authorization='Bearer '+token;if(body!==undefined)h['Content-Type']='application/json';
  const res=await fetch(config.url+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
- if(!res.ok){if(res.status===401&&auth)clear();throw Error('Não foi possível concluir ('+res.status+'). Confira acesso ou tente novamente.');}
+ if(!res.ok){if(res.status===401&&auth)clear();if(path==='/functions/v1/ep-docsales-link'){try{const data=await res.json();if(typeof data.error==='string'&&data.error.length<=240)throw Error(data.error);}catch(e){if(e instanceof Error&&e.name!=='SyntaxError')throw e;}}throw Error('Não foi possível concluir ('+res.status+'). Confira acesso ou tente novamente.');}
  const t=await res.text();return t?JSON.parse(t):null;
 }
 async function all(table,order='id'){let out=[];for(let from=0;;from+=250){const page=await req('/rest/v1/'+table+'?select=*&order='+order+'&limit=250&offset='+from);out.push(...page);if(page.length<250)return out;if(out.length>20000)throw Error('Limite de consulta atingido');}}
@@ -162,12 +162,30 @@ async function docSalesRequest(doc,action){
 function renderContractLinkRequests(section,r){
  if(!canLink||!canRequestLink(r))return;
  const pending=linkRequests.filter(x=>x.record_id===r.id);
- const panel=el('div',undefined,'card');panel.append(el('h3','Vincular documento existente'),el('p','Somente gerência geral. Registre o ID canônico para conferência. Isso não libera o PDF, não envia documento e não confirma o vínculo.','small'));
- for(const request of pending){
-  const stale=String(request.record_revision)!==String(r.revision);
+ const panel=el('div',undefined,'card');panel.append(el('h3','Vincular documento existente'),el('p','Somente gerência geral. A conferência consulta o DocSales e exige referência exata ao evento. Não envia documentos.','small'));
+ function requestCard(request){
+  const item=el('div',undefined,'card'),stale=String(request.record_revision)!==String(r.revision);
   const conflict=linkRequests.some(x=>x.provider_id===request.provider_id&&x.record_id!==r.id);
-  panel.append(el('p','ID '+request.provider_id+' · '+(stale?'Versão anterior; conferir dados novamente':'Aguardando conferência')+(conflict?' · ID solicitado para outro evento; revisar duplicidade':''),'notice'));
+  const verified=request.state==='verified';
+  item.append(el('p','ID '+request.provider_id+' · '+(verified?'Vínculo confirmado':stale?'Versão anterior; conferir dados novamente':'Aguardando conferência')+(conflict&&!verified?' · ID solicitado para outro evento; revisar duplicidade':''),'notice'));
+  if(!verified&&!stale){
+   const status=el('p','','small');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+   const verify=button('Conferir identidade no DocSales',async()=>{
+    verify.disabled=true;status.textContent='Conferindo referência do evento...';
+    try{
+     const result=await req('/functions/v1/ep-docsales-link',{method:'POST',body:{requestId:request.id}});
+     if(result?.state!=='verified')throw Error('Vínculo não confirmado.');
+     await refresh();const saved=rows.find(x=>x.id===r.id);
+     if($('detail').open)$('detail').close();
+     if(saved)await detail(saved);
+     notice('Vínculo confirmado com o DocSales. Nenhum contrato enviado.');
+    }catch(e){status.textContent=e.message;verify.disabled=false;}
+   });
+   item.append(verify,status);
+  }
+  return item;
  }
+ for(const request of pending)panel.append(requestCard(request));
  const field=input('ID do documento no DocSales','provider_id','');
  const value=field.lastChild;value.maxLength=120;value.autocomplete='off';value.placeholder='ID canônico, sem URL';
  const status=el('p','','small');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -179,7 +197,7 @@ function renderContractLinkRequests(section,r){
    const result=await req('/rest/v1/ep_contract_link_requests',{method:'POST',body,headers:{Prefer:'return=representation'}});
    if(!result?.length)throw Error('Solicitação não confirmada.');
    linkRequests.push(...result);status.textContent='Solicitação registrada. Aguardando verificação; nenhum contrato vinculado ou enviado.';value.value='';
-   const item=el('p','ID '+body.provider_id+' · Aguardando conferência','notice');panel.insertBefore(item,field);
+   panel.insertBefore(requestCard(result[0]),field);
    await refresh();
   }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
  });
