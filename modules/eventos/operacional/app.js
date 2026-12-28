@@ -134,7 +134,30 @@ function officialMappedFields(r,v){
  const p=r.contract_profile||{};
  return {nome_do_evento:r.event_type,data_do_evento:r.event_date,horario_inicio_do_evento:r.event_time,horario_fim_do_evento:p.event_end,lay_out:p.layout,quantidade_de_pessoas:v?.guests??r.guests,tipo_cardapio:r.package,salao:r.room,entradas:p.menu_starters,sobremesa:p.menu_desserts,bebidas:p.menu_drinks,coffee_break:p.menu_coffee,audio_visual:p.menu_equipment,brinquedoteca:p.menu_playroom};
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields};return;}
+// Local completeness checks only. Passing them does not authorize or simulate DocGen creation.
+function officialPreparationChecks(catalog,r,v){
+ const p=r.contract_profile||{},service=officialCatalogMatch(catalog,r);
+ const present=x=>String(x??'').trim().length>0;
+ const option=(key,value)=>present(value)&&Boolean(catalog?.fields?.find(f=>f.variable===key)?.options?.some(o=>catalogNorm(o)===catalogNorm(value)));
+ const time=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(x??'').slice(0,5));
+ let financial=false;
+ try{
+  const lines=contractRows(r,v);
+  financial=!!v&&Number.isSafeInteger(v.guests)&&v.guests>0&&Number.isFinite(v.total)&&v.total>0&&lines.length>0&&lines.every(x=>Number.isFinite(x.total))&&Math.round(lines.reduce((a,b)=>a+b.total,0)*100)===Math.round(v.total*100)&&(!(v.financial.children.qty||v.financial.extra_children.qty)||present(p.child_age));
+ }catch{}
+ return [
+  ['contractor','Contratante, CPF/CNPJ, endereço e e-mail',present(r.name)&&present(p.document_identifier)&&present(p.billing_address)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(r.email||''))],
+  ['signer','Representante legal informado',present(p.signer_name)],
+  ['schedule','Nome/tipo, data e horários do evento',present(r.event_type)&&validDate(r.event_date)&&time(r.event_time)&&time(p.event_end)],
+  ['room','Salão correspondente no catálogo',r.scope==='recreio'&&option('salao',r.room)],
+  ['layout','Layout informado',present(p.layout)],
+  ['service','Produto oficial correspondente à data',!!service],
+  ['menu','Cardápio correspondente no catálogo',option('tipo_cardapio',r.package)],
+  ['finance','Orçamento conciliado, incluindo extras e faixa infantil quando aplicável',financial],
+  ['payment','Condições e meio de pagamento',present(p.payment_terms)&&present(p.payment_method)]
+ ].map(([key,label,ok])=>({key,label,ok:!!ok}));
+}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -297,7 +320,7 @@ function renderProfileFields(f,form,r){
 function renderDocSalesPreparation(host,r,v,error){
  host.replaceChildren();
  const panel=el('section',undefined,'panel');
- panel.append(el('h2','Contrato oficial · DocSales'),el('p','O documento será gerado exclusivamente pelo modelo contratado no DocSales. O cadastro do evento e o orçamento serão enviados ao modelo correspondente após a validação da integração.','muted'));
+ panel.append(el('h2','Contrato oficial · DocSales'),el('p','A minuta oficial deve ser gerada pelo modelo do DocSales. Confira o cadastro e a composição antes de emitir.','muted'));
  const facts=el('div',undefined,'os-facts');
  for(const [label,value] of [['Pacote do evento',r.package],['Contratante',r.name],['Convidados',v?String(v.guests):r.guests],['Orçamento',v?money(v.total):r.amount==null?'A definir':money(r.amount)]]){
   const f=el('div');f.append(el('span',label,'small muted'),el('strong',value||'A definir'));facts.append(f);
@@ -318,6 +341,12 @@ function renderDocSalesPreparation(host,r,v,error){
     const service=officialCatalogMatch(data,r);
     out.append(el('h4','Serviço correspondente ao pacote e à data'),el('p',service?service.name+' · ID '+service.id:'Sem produto correspondente confirmado. O pacote atual permanece preservado.','notice'));
     if(service&&Number.isFinite(service.price))out.append(el('p','Preço de referência do catálogo: '+money(service.price)+' (não altera o orçamento).','small'));
+    const checks=officialPreparationChecks(data,r,v),complete=checks.filter(q=>q.ok).length;
+    const review=el('details',undefined,'card');review.append(el('summary','Conferência do cadastro · '+complete+'/'+checks.length+' itens informados'));
+    if(complete<checks.length){review.open=true;for(const check of checks.filter(q=>!q.ok))review.append(el('p','A conferir: '+check.label,'small'));}
+    if(complete===checks.length)review.append(el('p','Cadastro preenchido. A geração oficial ainda depende da confirmação da API.','small'));
+    review.append(el('p','A conferência é local; não envia dados, não confirma a minuta e não verifica a validade jurídica.','small muted'));
+    out.append(review);
     const mapped=officialMappedFields(r,v);
     const fields=el('details');fields.append(el('summary','Conferir dados do evento e campos oficiais ('+data.fields.length+')'));
     for(const field of data.fields){
@@ -337,7 +366,7 @@ function renderDocSalesPreparation(host,r,v,error){
  }else panel.append(el('p','Catálogo oficial disponível apenas para a gerência no Recreio.','muted'));
  const actions=el('div',undefined,'os-actions');
  for(const label of ['Visualizar contrato oficial','Gerar / enviar contrato']){const b=button(label,()=>{},'primary');b.disabled=true;actions.append(b);}
- panel.append(actions,el('p','Ações de emissão desativadas nesta homologação. Documentos já vinculados continuam disponíveis na seção abaixo.','small'));host.append(panel);
+ panel.append(actions,el('p','Geração por modelo ainda não confirmada na API DocGen. O endpoint e-sign exige um PDF pronto e pode enviar notificações; ele não será usado como substituto. Documentos já vinculados podem ser consultados abaixo.','small'));host.append(panel);
 }
 async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='calendario';$('detail').classList.toggle('event-budget-dialog',r.kind==='funil');$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');let budget=null;const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){if(r.kind==='funil'&&['guests','amount'].includes(key))continue;const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=el('input');x.type='hidden';x.name='scope';x.value='recreio';f.prepend(x);}let profile=null;if(r.kind==='funil'){profile=renderProfileFields(f,form,r);}form.append(f);if(r.kind==='funil') {form.classList.add('event-edit-form');budget=renderBudget(form,r);}
  if(r.kind==='funil'){
