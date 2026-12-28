@@ -29,3 +29,6 @@ A migração `link_requests.sql` adiciona fila de metadados exclusiva da gerênc
 
 ## Verificação de vínculo
 `verify_link.sql` é posterior a link_requests.sql. A função isolada ep-docsales-link usa link_index.ts (implantado como index.ts), link_handler.mjs e adapter.mjs. O GET DocSales deve devolver id e deal_id exato do evento; ausência/divergência mantém pendência. O RPC final exige service_role, revalida gerente e revisão e não persiste PDF. Ver ../../docs/HOMOLOGACAO_VERIFICACAO_DOCSALES_2026-12-28.md. A resposta real de documento existente ainda precisa validação.
+
+## Preparação interna e unidade confirmada
+`contract_preparation.sql` é posterior a drafts.sql e verify_link.sql: habilita preparação pré-contrato por unidade, edição de campos restritos com revisão, classificação individual do funil pendente por gerência e histórico. Modelo é candidato, não ID oficial; nenhuma chamada externa. Ver ../../docs/HOMOLOGACAO_PREPARACAO_CONTRATOS_2026-12-28.md.

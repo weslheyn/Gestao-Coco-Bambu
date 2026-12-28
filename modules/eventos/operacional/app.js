@@ -54,7 +54,21 @@ function contractLinkPayload(r,value){
  return {record_id:r.id,record_revision:r.revision,provider_id};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,canRequestLink,contractLinkPayload};return;}
+const DRAFT_STAGES=['Reunião de alinhamento','Contrato enviado','Assinatura cliente','Assinatura diretoria','Fechado','Realizado'];
+const DRAFT_FIELDS={document_identifier:32,billing_address:500,signer_name:160,payment_terms:1000};
+const modelIntent=scope=>({barra:'barra_standard',recreio:'recreio_standard'}[scope]||null);
+const mayPrepare=r=>r?.kind==='funil'&&!!r.id&&DRAFT_STAGES.includes(r.stage)&&!!modelIntent(r.scope);
+function preparationPayload(r,fields){
+ if(!mayPrepare(r))throw Error('Confirme a unidade e a etapa comercial do evento.');
+ const result={model_intent:modelIntent(r.scope)};
+ for(const [key,max] of Object.entries(DRAFT_FIELDS)){const value=String(fields[key]??'').trim();if(value.length>max)throw Error('Campo de preparação excede o limite.');result[key]=value;}
+ return result;
+}
+function draftChecklist(r,fields){
+ return [['Contratante',!!String(r.name||'').trim()],['Contato por e-mail',/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(r.email||''))],['Data do evento',validDate(r.event_date)],['Salão',!!roomParts(r.room)],['Turno',!!shiftParts(r.shift)],['Pacote',!!String(r.package||'').trim()],['Convidados',Number(r.guests)>0],['Valor',r.amount!==null&&r.amount!==''&&Number(r.amount)>0],['CPF/CNPJ informado',!!String(fields.document_identifier||'').trim()],['Endereço',!!String(fields.billing_address||'').trim()],['Responsável pela assinatura',!!String(fields.signer_name||'').trim()],['Condições de pagamento',!!String(fields.payment_terms||'').trim()]];
+}
+
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth=new Date().toISOString().slice(0,7);
 let token='', rows=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -71,10 +85,10 @@ async function req(path,{method='GET',body,auth=true,headers={}}={}){
  if(!res.ok){if(res.status===401&&auth)clear();if(path==='/functions/v1/ep-docsales-link'){try{const data=await res.json();if(typeof data.error==='string'&&data.error.length<=240)throw Error(data.error);}catch(e){if(e instanceof Error&&e.name!=='SyntaxError')throw e;}}throw Error('Não foi possível concluir ('+res.status+'). Confira acesso ou tente novamente.');}
  const t=await res.text();return t?JSON.parse(t):null;
 }
-async function all(table,order='id'){let out=[];for(let from=0;;from+=250){const page=await req('/rest/v1/'+table+'?select=*&order='+order+'&limit=250&offset='+from);out.push(...page);if(page.length<250)return out;if(out.length>20000)throw Error('Limite de consulta atingido');}}
+async function all(table,order='id',columns='*'){let out=[];for(let from=0;;from+=250){const page=await req('/rest/v1/'+table+'?select='+columns+'&order='+order+'&limit=250&offset='+from);out.push(...page);if(page.length<250)return out;if(out.length>20000)throw Error('Limite de consulta atingido');}}
 async function refresh(){
  const epoch=++requestEpoch;notice('Consultando dados autorizados…');
- const [a,b,c,d,permission]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts'),req('/rest/v1/rpc/ep_can_request_contract_link',{method:'POST',body:{}})]);
+ const [a,b,c,d,permission]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts','id','id,record_id,record_revision,model_intent,draft_revision,state'),req('/rest/v1/rpc/ep_can_request_contract_link',{method:'POST',body:{}})]);
  const requests=permission===true?await all('ep_contract_link_requests'):[];
  if(epoch!==requestEpoch||!token)return;
  rows=a;links=b;contracts=c;drafts=d;canLink=permission===true;linkRequests=requests;scopes=[...new Set(rows.map(r=>r.scope))];
@@ -123,29 +137,62 @@ function calendarView(list){const panel=el('div',undefined,'panel'),month=el('in
 function renderLinks(box){const map=new Map(rows.map(r=>[r.id,r]));const info=el('p','Vínculos são sugestões. Aceitar registra decisão, sem fundir os registros. Casos ambíguos ou com divergência de unidade exigem revisão administrativa.');box.append(info);const l=links.filter(x=>map.has(x.left_id)&&map.has(x.right_id));box.append(table(l,[['Origem',x=>map.get(x.left_id).name],['Destino',x=>map.get(x.right_id).name],['Evidência',x=>x.basis],['Atenção',x=>[x.ambiguous?'Ambíguo':'',x.unit_conflict?'Unidade divergente':''].filter(Boolean).join(' · ')||'Conferir'],['Decisão',x=>x.decision]],linkDetail));}
 async function linkDetail(l){const map=new Map(rows.map(r=>[r.id,r]));$('detail-title').textContent='Conferência de vínculo';const content=$('detail-content');content.replaceChildren(el('p',map.get(l.left_id).name+' ↔ '+map.get(l.right_id).name),el('p','A decisão não mescla os registros.'));if(l.decision==='pending'){for(const decision of ['accepted','rejected']){const b=button(decision==='accepted'?'Confirmar vínculo':'Rejeitar vínculo',async()=>{try{const result=await req('/rest/v1/ep_links?id=eq.'+encodeURIComponent(l.id)+'&decision=eq.pending',{method:'PATCH',body:{decision},headers:{Prefer:'return=representation'}});if(!result.length)throw Error('Registro alterado por outro operador.');$('detail').close();await refresh();}catch(e){notice(e.message);}});if(decision==='accepted'&&(l.ambiguous||l.unit_conflict))b.disabled=true;content.append(b);}}$('detail').showModal();}
 function input(label,key,value,options){const l=el('label',label),v=options?el('select'):key==='notes'?el('textarea'):el('input');v.name=key;if(options){for(const x of [...new Set([...options,String(value??'')])]){const o=el('option',x||'A definir');o.value=x;v.append(o);}}else if(key==='event_date'&&(!value||/^\d{4}-\d{2}-\d{2}$/.test(value)))v.type='date';else if(key==='amount'){v.type='number';v.step='any';}v.value=value??'';l.append(v);return l;}
-async function detail(r){const existing=!!r.id,editable=r.kind!=='calendario';$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));const form=el('form');const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=input('Unidade','scope',r.scope,['barra','recreio','pendente']);f.prepend(x);}form.append(f);if(r.kind==='funil'){
+function renderUnitClassification(c,r){
+ if(!canLink||r.kind!=='funil'||r.scope!=='pendente'||!r.id)return;
+ const box=el('section',undefined,'panel contract-prep'),select=input('Unidade confirmada','confirmed_scope','',['','barra','recreio']),v=select.lastChild;
+ for(const option of v.options)option.textContent=option.value?scopeLabel(option.value):'Selecione após conferir';
+ const label=el('label',undefined,'confirm-unit'),check=el('input');check.type='checkbox';label.append(check,el('span','Conferi a unidade deste evento. A classificação será registrada no histórico.'));
+ const status=el('p','','small');status.setAttribute('role','status');
+ const btn=button('Confirmar unidade do evento',async()=>{
+  btn.disabled=true;
+  try{
+   const revision=await req('/rest/v1/rpc/ep_classify_event_unit',{method:'POST',body:{p_record:r.id,p_revision:r.revision,p_scope:v.value}});
+   if(!Number.isFinite(Number(revision))||Number(revision)<=Number(r.revision))throw Error('Classificação não confirmada.');
+   await refresh();const saved=rows.find(x=>x.id===r.id);
+   if($('detail').open)$('detail').close();if(saved)await detail(saved);notice('Unidade confirmada e registrada no histórico.');
+  }catch(e){status.textContent=e.message;btn.disabled=false;}
+ },'primary');
+ const change=()=>{btn.disabled=!(check.checked&&['barra','recreio'].includes(v.value));};check.addEventListener('change',change);v.addEventListener('change',()=>{check.checked=false;change();});change();
+ box.append(el('h3','Classificação da unidade'),el('p','A unidade histórica não foi confirmada. Selecione somente após consultar o registro original. A classificação não altera os dados de origem.','small'),select,label,btn,status);c.append(box);
+}
+
+async function detail(r){const existing=!!r.id,editable=r.kind!=='calendario';$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=input('Unidade','scope',r.scope,['barra','recreio','pendente']);f.prepend(x);}form.append(f);if(r.kind==='funil'){
  const out=el('div');out.setAttribute('role','status');out.setAttribute('aria-live','polite');
  const check=()=>{const data=Object.fromEntries(new FormData(form));availabilityOutput(out,roomAvailability(rows,{...data,id:r.id,scope:existing?r.scope:data.scope}));};
  form.addEventListener('input',check);form.addEventListener('change',check);form.append(out);check();
- }if(editable){const sb=el('button','Salvar no banco','primary');sb.type='submit';form.append(sb);form.addEventListener('submit',async e=>{e.preventDefault();sb.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.amount=data.amount===''?null:data.amount;const body=existing?patchFor(data):{...patchFor(data),kind:r.kind,scope:data.scope};const path='/rest/v1/ep_records'+(existing?'?id=eq.'+encodeURIComponent(r.id)+'&revision=eq.'+r.revision:'');const result=await req(path,{method:existing?'PATCH':'POST',body,headers:{Prefer:'return=representation'}});if(!result?.length)throw Error('Sem permissão ou registro alterado. Atualize antes de tentar.');$('detail').close();await refresh();notice('Registro salvo.');}catch(e){const p=el('p',e.message,'notice');form.append(p);}finally{sb.disabled=false;}});}c.append(form);if(existing){const id=r.id;c.append(el('h3','Contratos','section-gap'));renderContractDraft(c,r);renderDocuments(c,r);const history=el('div');c.append(el('h3','Histórico de alterações','section-gap'),history);req('/rest/v1/ep_history?record_id=eq.'+encodeURIComponent(id)+'&order=at.desc&limit=50').then(a=>{if(c.contains(history))history.replaceChildren(...a.map(h=>el('p',h.at+' · '+(h.from_stage||'')+' → '+(h.to_stage||''))));}).catch(()=>{if(c.contains(history))history.textContent='Histórico indisponível.';});}$('detail').showModal();}
+ }if(editable){const sb=el('button','Salvar no banco','primary');sb.type='submit';form.append(sb);form.addEventListener('submit',async e=>{e.preventDefault();sb.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.amount=data.amount===''?null:data.amount;const body=existing?patchFor(data):{...patchFor(data),kind:r.kind,scope:data.scope};const path='/rest/v1/ep_records'+(existing?'?id=eq.'+encodeURIComponent(r.id)+'&revision=eq.'+r.revision:'');const result=await req(path,{method:existing?'PATCH':'POST',body,headers:{Prefer:'return=representation'}});if(!result?.length)throw Error('Sem permissão ou registro alterado. Atualize antes de tentar.');$('detail').close();await refresh();notice('Registro salvo.');}catch(e){const p=el('p',e.message,'notice');form.append(p);}finally{sb.disabled=false;}});}c.append(form);if(existing){const id=r.id;c.append(el('h3','Contratos','section-gap'));renderContractDraft(c,r);renderDocuments(c,r);const history=el('div');c.append(el('h3','Histórico de alterações','section-gap'),history);req('/rest/v1/ep_history?record_id=eq.'+encodeURIComponent(id)+'&order=at.desc&limit=50').then(a=>{if(c.contains(history))history.replaceChildren(...a.map(h=>el('p',h.at+' · '+(h.action==='unit_classified'?'Unidade: '+scopeLabel(h.from_scope)+' → '+scopeLabel(h.to_scope):(h.from_stage||'')+' → '+(h.to_stage||'')))));}).catch(()=>{if(c.contains(history))history.textContent='Histórico indisponível.';});}$('detail').showModal();}
 function renderContractDraft(c,r){
- if(r.kind!=='funil'||!['Fechado','Realizado'].includes(r.stage))return;
- const previous=drafts.filter(x=>x.record_id===r.id);
- if(previous.some(x=>x.record_revision===r.revision)){c.append(el('p','Minuta solicitada para esta versão. Nenhum documento foi enviado.'));return;}
- if(previous.length)c.append(el('p','Há uma solicitação de minuta de versão anterior. Revise os dados antes de solicitar outra.'));
- const status=el('p','A solicitação é interna; não gera PDF nem envia contrato.','muted');
- const btn=button('Solicitar minuta (sem envio)',async()=>{
-  btn.disabled=true;
-  try{
-   const result=await req('/rest/v1/ep_contract_drafts',{method:'POST',body:{record_id:r.id,record_revision:r.revision},headers:{Prefer:'return=representation'}});
-   if(!result?.length)throw Error('Solicitação não confirmada.');
-   drafts.push(...result);
-   status.textContent='Minuta solicitada. Nenhum contrato enviado.';
-   btn.remove();
+ if(r.kind!=='funil'||!DRAFT_STAGES.includes(r.stage))return;
+ const panel=el('section',undefined,'panel contract-prep');panel.append(el('h3','Preparação do contrato'),el('p','Preparação interna vinculada à versão salva do evento. Não gera documento jurídico, não envia contrato e não aciona o DocSales.','small'));c.append(panel);
+ if(!mayPrepare(r)){panel.append(el('p','Confirme a unidade para identificar o modelo candidato correto.','notice'));return;}
+ const previous=drafts.filter(x=>x.record_id===r.id),current=previous.find(x=>String(x.record_revision)===String(r.revision));
+ if(previous.some(x=>String(x.record_revision)!==String(r.revision)))panel.append(el('p','Há preparações de versões anteriores. Confira os dados da versão atual antes de salvar.','notice'));
+ panel.append(el('p','Modelo candidato: fornecimento de alimentos e bebidas — '+scopeLabel(r.scope)+'. ID e campos oficiais do modelo ainda precisam de validação.','muted'));
+ const summary=el('div',undefined,'contract-summary');
+ for(const [label,val] of [['Contratante',r.name],['Contato',r.email],['Data',dateLabel(r.event_date)],['Salão',r.room],['Turno',r.shift],['Pacote',r.package],['Convidados',r.guests],['Valor',money(r.amount)]]){const item=el('div');item.append(el('span',label,'small muted'),el('strong',val||'Não informado'));summary.append(item);}panel.append(summary);
+ const slot=el('div');panel.append(slot);
+ function showForm(initial={}){
+  if(!panel.isConnected)return;
+  slot.replaceChildren();
+  const form=el('form'),fields=el('div',undefined,'form-grid'),checklist=el('div',undefined,'contract-checklist');
+  const labels={document_identifier:'CPF/CNPJ ou documento do contratante',billing_address:'Endereço de cobrança',signer_name:'Responsável pela assinatura',payment_terms:'Condições de pagamento'};
+  for(const [key,max] of Object.entries(DRAFT_FIELDS)){const l=input(labels[key],key,initial[key]||'');l.lastChild.maxLength=max;l.lastChild.autocomplete='off';fields.append(l);}
+  const renderChecklist=()=>{const items=draftChecklist(r,Object.fromEntries(new FormData(form)));checklist.replaceChildren(el('strong','Conferência preliminar · '+items.filter(x=>x[1]).length+'/'+items.length),...items.map(([label,ok])=>el('p',(ok?'✓ ':'• ')+label+' — '+(ok?'Informado':'Pendente'),ok?'check-ok':'check-missing')),el('p','Presença de campos não significa validação jurídica nem adequação ao modelo DocSales.','small'));};
+  const msg=el('p','','small');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
+  const save=el('button','Salvar preparação (sem envio)','primary');save.type='submit';
+  form.append(fields,checklist,save,msg);slot.append(form);form.addEventListener('input',renderChecklist);renderChecklist();
+  let draft=initial.id?initial:null;
+  form.addEventListener('submit',async e=>{e.preventDefault();save.disabled=true;try{
+   const body=preparationPayload(r,Object.fromEntries(new FormData(form)));
+   const path='/rest/v1/ep_contract_drafts'+(draft?'?id=eq.'+encodeURIComponent(draft.id)+'&draft_revision=eq.'+draft.draft_revision:'');
+   const result=await req(path,{method:draft?'PATCH':'POST',body:draft?body:{...body,record_id:r.id,record_revision:r.revision},headers:{Prefer:'return=representation'}});
+   if(!result?.length)throw Error('Sem permissão ou preparação alterada. Reabra o evento.');
+   draft=result[0];msg.textContent='Preparação salva internamente (versão '+draft.draft_revision+'). Nenhum contrato enviado.';
    await refresh();
-  }catch(e){status.textContent=e.message;if(btn.isConnected)btn.disabled=false;}
- });
- c.append(status,btn);
+  }catch(e){msg.textContent=e.message;}finally{save.disabled=false;}});
+ }
+ if(current){slot.append(el('p','Carregando preparação autorizada…','muted'));req('/rest/v1/ep_contract_drafts?id=eq.'+encodeURIComponent(current.id)+'&limit=1').then(a=>{if(a?.length)showForm(a[0]);else if(panel.isConnected)slot.textContent='Preparação indisponível.';}).catch(()=>{if(panel.isConnected)slot.textContent='Não foi possível carregar a preparação.';});}
+ else showForm();
 }
 const MAX_PDF=10*1024*1024;
 function savePdf(bytes,name){const u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=el('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
