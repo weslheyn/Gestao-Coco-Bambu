@@ -8,7 +8,7 @@ let calls=[];
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json'}});
 const fetcher=async(url,init)=>{calls.push({url,method:init.method||'GET',auth:init.headers.Authorization});if(url.endsWith('/auth/v1/user'))return json({id:'00000000-0000-4000-8000-000000000001'});if(url.endsWith('/ep_can_request_contract_link'))return json(true);assert.equal(url,'https://web.docsales.com/api/v1/registration-data');assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.headers.Authorization,'Bearer fake-token');return json(data);};
 const req=(body='{}',auth='Bearer user.jwt',origin=ORIGIN,method='POST')=>new Request('https://example.invalid',{method,headers:{Origin:origin,Authorization:auth},...(method==='POST'?{body}:{})});
-let handler=makeCatalogHandler({...opts,fetcher});let r=await handler(req());assert.equal(r.status,200);let j=await r.json();assert.equal(j.state,'catalog_read');assert.equal(calls.length,3);assert.equal(calls.filter(c=>c.url.includes('docsales.com')).length,1);
+let handler=makeCatalogHandler({...opts,fetcher});let r=await handler(req());assert.equal(r.status,200);let j=await r.json();assert.equal(j.state,'catalog_read');assert.deepEqual(j.categories.models,{recognized:true,count:1});assert(!('schema' in j));assert(!JSON.stringify(j).includes('Modelo fictício'));assert(!JSON.stringify(j).includes('PRIVATE'));assert(!('items' in j.categories.models));assert.equal(calls.length,3);assert.equal(calls.filter(c=>c.url.includes('docsales.com')).length,1);
 calls=[];r=await handler(req('{}','','https://other.invalid'));assert.equal(r.status,403);assert.equal(calls.length,0);
 r=await handler(req('{}',''));assert.equal(r.status,401);assert.equal(calls.length,0);
 r=await handler(req('{"url":"https://evil.invalid"}'));assert.equal(r.status,400);assert.equal(calls.length,0);
@@ -19,3 +19,6 @@ r=await makeCatalogHandler({...opts,fetcher:async(url,init)=>url.includes('docsa
 r=await makeCatalogHandler({...opts,fetcher:async(url,init)=>url.includes('docsales.com')?json({error:'PRIVATE'},429):fetcher(url,init)})(req());assert.equal((await r.json()).state,'rate_limited');
 r=await makeCatalogHandler({...opts,fetcher:async(url,init)=>url.includes('docsales.com')?new Response('<html>PRIVATE</html>',{headers:{'Content-Type':'text/html'}}):fetcher(url,init)})(req());assert.equal((await r.json()).state,'schema_unrecognized');
 console.log('PASS: gerência, origem, método, parâmetros, credencial ausente, falha do provedor, limites e catálogo sanitizado; somente GET externo.');
+
+r=await makeCatalogHandler({...opts,fetcher:async(url,init)=>url.includes('docsales.com')?json({unexpected:[{name:'PRIVATE'}]}):fetcher(url,init)})(req());assert.equal((await r.json()).state,'schema_unrecognized');
+console.log('PASS: resposta externa somente contagens agregadas; categorias desconhecidas bloqueadas.');
