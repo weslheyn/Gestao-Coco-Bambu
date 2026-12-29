@@ -141,6 +141,18 @@ function referenceMenuSelections(catalog,pack){
  return result;
 }
 const menuValues=profile=>Object.fromEntries(MENU_KEYS.map(([k])=>[k,String(profile?.[k]||'')]));
+const menuOfficialValues=profile=>Object.fromEntries(Object.entries(docFieldValues(profile)).filter(([k])=>MENU_DOC_KEYS.includes(k)));
+function latestMenuRevision(revisions,pack,state){
+ return (Array.isArray(revisions)?revisions:[]).filter(x=>x.package_name===pack&&Number.isSafeInteger(x.revision)&&x.revision>0&&(!state||x.state===state)).sort((a,b)=>b.revision-a.revision)[0]||null;
+}
+function effectivePackageMenu(revisions,pack){
+ if(revisions===null)return null;
+ const active=latestMenuRevision(revisions,pack,'active');
+ if(active)return {menu:menuValues(active.menu),official:menuOfficialValues(active.docsales_fields),revision:active.revision,source:'local_active'};
+ if(MENU_PRESETS[pack])return {menu:MENU_PRESETS[pack],official:null,revision:null,source:'reference'};
+ return null;
+}
+
 const menuSignature=(profile,official={})=>JSON.stringify([menuValues(profile),Object.fromEntries(MENU_DOC_KEYS.map(k=>[k,String(official[k]||'')]))]);
 function referenceMenuTransition(current,official,automatedSignature){
  const signature=menuSignature(current,official);
@@ -276,7 +288,7 @@ function connectionStatus(result){
  if(!counts.length)return {ok:false,message:'DocSales respondeu, mas nenhuma categoria foi reconhecida.',counts:[]};
  return {ok:true,message:'Consulta de leitura autenticada confirmada. Nenhum contrato foi criado ou enviado.',counts};
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus,referenceMenuSelections,menuSignature,referenceMenuTransition};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus,referenceMenuSelections,menuSignature,referenceMenuTransition,latestMenuRevision,effectivePackageMenu,menuOfficialValues};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -294,6 +306,8 @@ async function req(path,{method='GET',body,auth=true,headers={}}={}){
  const t=await res.text();return t?JSON.parse(t):null;
 }
 async function all(table,order='id',columns='*'){let out=[];for(let from=0;;from+=250){const page=await req('/rest/v1/'+table+'?select='+columns+'&order='+order+'&limit=250&offset='+from);out.push(...page);if(page.length<250)return out;if(out.length>20000)throw Error('Limite de consulta atingido');}}
+const packageMenuColumns='package_name,revision,state,menu,docsales_fields,created_at';
+const loadPackageMenus=()=>all('ep_package_menu_revisions','package_name.asc,revision.desc',packageMenuColumns);
 async function refresh(){
  const epoch=++requestEpoch;notice('Consultando dados autorizados…');
  const [a,b,c,d,permission,legacy,orders]=await Promise.all([all('ep_records'),all('ep_links'),all('ep_contracts'),all('ep_contract_drafts','id','id,record_id,record_revision,model_intent,draft_revision,state'),req('/rest/v1/rpc/ep_can_request_contract_link',{method:'POST',body:{}}),all('ep_financial_legacy','record_id'),all('ep_service_orders','id')]);
@@ -332,7 +346,62 @@ function renderConnectionCheck(host){
  });
  panel.append(check);host.append(panel);
 }
+function renderPackageMenuCenter(box){
+ const panel=el('section',undefined,'panel'),body=el('div'),status=el('p','','small muted');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ panel.append(el('h2','Cardápios dos pacotes · Recreio'),status,body);box.append(panel);
+ let revisions=[],chosen='';
+ async function load(){
+  status.textContent='Consultando revisões…';
+  try{revisions=await loadPackageMenus();status.textContent='Cardápios ativos são copiados somente ao selecionar um pacote no evento. Eventos salvos não são atualizados retroativamente.';draw();}
+  catch{body.replaceChildren(el('p','Central indisponível. Nenhum cardápio foi alterado.','notice'));status.textContent='Não foi possível consultar as revisões.';}
+ }
+ function draw(){
+  body.replaceChildren();const cards=el('div',undefined,'packages');
+  for(const p of root.EVENTOS_PACOTES||[]){
+   const active=latestMenuRevision(revisions,p.nome,'active'),latest=latestMenuRevision(revisions,p.nome),card=el('article',undefined,'card');
+   card.append(el('h3',p.nome),el('p',active?'Ativo · revisão '+active.revision:MENU_PRESETS[p.nome]?'Referência disponível · não ativada':'Sem configuração ativa','badge'));
+   if(latest?.state==='draft')card.append(el('p','Rascunho · revisão '+latest.revision,'small muted'));
+   card.append(button(canLink?'Configurar cardápio':'Ver cardápio',()=>{chosen=p.nome;draw();}));cards.append(card);
+  }
+  body.append(cards);
+  if(!chosen)return;
+  const active=latestMenuRevision(revisions,chosen,'active'),latest=latestMenuRevision(revisions,chosen),selected=latest||active,reference=MENU_PRESETS[chosen];
+  const editor=el('section',undefined,'panel'),form=el('div',undefined,'form-grid'),fields={};
+  editor.append(el('h3',chosen),el('p',selected?'Editando a partir da revisão '+selected.revision:reference?'Referência inicial: confira antes de ativar.':'Nenhuma composição verificada. Preencha os itens negociáveis do Recreio.','notice'));
+  for(const [key,label] of MENU_KEYS){const l=el('label',label),t=el('textarea');t.maxLength=1500;t.rows=3;t.value=selected?.menu?.[key]??reference?.[key]??'';t.readOnly=!canLink;fields[key]=t;l.append(t);form.append(l);}
+  editor.append(form);
+  if(canLink){
+   const catalogPromise=req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio');
+   const official=renderDocFieldIntake(editor,{scope:'recreio',contract_profile:{docsales_fields:selected?.docsales_fields||{}}},fields,catalogPromise,true);
+   if(!selected&&reference)official.replaceMenu(chosen);
+   const verify=el('input');verify.type='checkbox';const confirm=el('label',undefined,'extra-check');confirm.append(verify,el('span','Conferi a composição do Recreio e autorizo esta revisão para os próximos eventos.'));
+   const feedback=el('p','','notice');feedback.setAttribute('role','status');
+   const saveDraft=button('Salvar rascunho',()=>save('draft')),activate=button('Ativar para novos eventos',()=>save('active'),'primary');
+   activate.disabled=true;verify.addEventListener('change',()=>{activate.disabled=!verify.checked;});
+   async function save(state){
+    if(state==='active'&&!verify.checked)return;
+    const revision=(latest?.revision||0)+1,menu=Object.fromEntries(MENU_KEYS.map(([key])=>[key,fields[key].value]));
+    if(state==='active'&&!['menu_starters','menu_mains','menu_desserts','menu_drinks','menu_coffee'].some(k=>menu[k].trim())){feedback.textContent='Informe alimentos ou bebidas antes de ativar.';return;}
+    saveDraft.disabled=true;activate.disabled=true;verify.disabled=true;
+    try{
+     const result=await req('/rest/v1/ep_package_menu_revisions?select='+packageMenuColumns,{method:'POST',body:{package_name:chosen,revision,state,menu,docsales_fields:menuOfficialValues(official.read())},headers:{Prefer:'return=representation'}});
+     if(!result?.length)throw Error('Não foi possível registrar a revisão.');
+     revisions.push(result[0]);draw();status.textContent=state==='active'?'Revisão '+revision+' ativada para novos eventos.':'Rascunho '+revision+' salvo, sem alterar o cardápio ativo.';
+    }catch(e){feedback.textContent='Não foi possível salvar. Atualize a central se outra revisão foi criada. '+e.message;}
+    finally{saveDraft.disabled=false;activate.disabled=!verify.checked;verify.disabled=false;}
+   }
+   editor.append(confirm,saveDraft,activate,feedback);
+  }
+  const history=el('details',undefined,'profile-section');history.append(el('summary','Histórico de revisões'));
+  const entries=revisions.filter(x=>x.package_name===chosen).sort((a,b)=>b.revision-a.revision);
+  for(const entry of entries){const item=el('details',undefined,'card');item.append(el('summary','Revisão '+entry.revision+' · '+(entry.state==='active'?'Ativada':'Rascunho')+' · '+new Date(entry.created_at).toLocaleString('pt-BR')));for(const [key,label] of MENU_KEYS)if(entry.menu?.[key])item.append(el('strong',label),el('p',entry.menu[key],'small'));history.append(item);}
+  if(!entries.length)history.append(el('p','Ainda sem revisões.','small muted'));
+  editor.append(history);body.append(editor);
+ }
+ panel.append(button('Atualizar cardápios',load));void load();
+}
 function renderOfficialPackages(box){
+ renderPackageMenuCenter(box);
  const panel=el('section',undefined,'panel'),out=el('div');
  panel.append(el('h2','Catálogo DocSales · Recreio'),el('p','Fonte: último catálogo autorizado. Os preços existentes nos eventos não são alterados.','small muted'),out);
  const legacy=el('details',undefined,'profile-section');legacy.append(el('summary','12 pacotes locais preservados · referência histórica'));
@@ -464,23 +533,25 @@ function renderBudget(form,r,onUpdate=()=>{}){
 }
 
 
-function renderDocFieldIntake(host,r,fields,catalogPromise){
+function renderDocFieldIntake(host,r,fields,catalogPromise,menuOnly=false){
  const values=docFieldValues(r.contract_profile?.docsales_fields),syncs={};let data=null,queuedMenu=null;
- const replaceMenu=pack=>{queuedMenu=pack;for(const key of MENU_DOC_KEYS)delete values[key];if(data)Object.assign(values,referenceMenuSelections(data,pack));for(const key of MENU_DOC_KEYS)syncs[key]?.();};
- const sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Campos oficiais do DocSales · cardápio, serviço e pagamento'));
+ const replaceMenu=(pack,explicit=null)=>{queuedMenu={pack,explicit};for(const key of MENU_DOC_KEYS)delete values[key];if(explicit!==null)Object.assign(values,menuOfficialValues(explicit));else if(data)Object.assign(values,referenceMenuSelections(data,pack));for(const key of MENU_DOC_KEYS)syncs[key]?.();};
+ const sec=el('details',undefined,'wide profile-section');sec.append(el('summary',menuOnly?'Seleções oficiais de alimentos, bebidas e estrutura':'Campos oficiais do DocSales · cardápio, serviço e pagamento'));
  const message=el('p','Consultando catálogo autorizado…','small');sec.append(message);host.append(sec);
  const read=()=>({...values});
  if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read,replaceMenu};}
  catalogPromise.then(result=>{
   data=result?.[0]?.catalog;
   if(!Array.isArray(data?.fields)){message.textContent='Catálogo indisponível. Os dados salvos foram preservados.';return;}
-  if(queuedMenu!==null)replaceMenu(queuedMenu);
+  if(queuedMenu!==null)replaceMenu(queuedMenu.pack,queuedMenu.explicit);
   message.textContent='Selecione os itens efetivamente contratados. As opções são da conta DocSales registrada nesta sessão; nenhuma seleção envia o contrato.';
   for(const [title,keys] of DOC_FIELD_GROUPS){
+   if(menuOnly&&!keys.some(k=>MENU_DOC_KEYS.includes(k)))continue;
    const group=el('details',undefined,'os-section');group.append(el('summary',title));
    if(title==='Serviço e montagem')group.open=true;
    const grid=el('div',undefined,'form-grid');
    for(const key of keys){
+    if(menuOnly&&!MENU_DOC_KEYS.includes(key))continue;
     if(key==='faturado_ou_antecipado'&&officialPaymentOptions(data,'payment_conditions').length)continue;
     const field=data.fields.find(x=>x.variable===key);if(!field)continue;
     const options=Array.isArray(field.options)?[...new Set(field.options.map(String))]:[];
@@ -533,7 +604,7 @@ function renderPaymentSchedule(host,profile,getTotal){
  for(const item of normalizePaymentSchedule(profile.payment_schedule))add(item);
  update();return {read,update};
 }
-function renderProfileFields(f,form,r,getTotal){
+function renderProfileFields(f,form,r,getTotal,menuRevisions){
  const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid'),pay=el('details',undefined,'wide profile-section'),payGrid=el('div',undefined,'form-grid');pay.open=true;pay.append(el('summary','Forma e condição de pagamento'),el('p','Informe meio de pagamento, sinal, saldo, parcelas e vencimentos negociados. Não há forma ou condição presumida.','small muted'),payGrid);
  for(const [k,label] of PROFILE_FIELDS){const l=el('label',k==='payment_terms'?'Detalhes negociados (sinal, saldo, parcelas e vencimentos)':label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);(['payment_method','payment_terms'].includes(k)?payGrid:g).append(l);}
  const msg=el('p','Selecione o pacote para carregar o cardápio disponível.','small');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
@@ -546,16 +617,17 @@ function renderProfileFields(f,form,r,getTotal){
  const keep=button('Manter cardápio como personalizado',()=>{pending=false;automatedSignature=null;previous=select.value;keep.hidden=true;msg.textContent='Cardápio personalizado mantido por escolha do operador. Confira a composição para o novo pacote.';});
  keep.hidden=true;
  function apply(){
-  const preset=MENU_PRESETS[select.value];
+  const effective=effectivePackageMenu(menuRevisions,select.value),preset=effective?.menu;
   for(const [k] of MENU_KEYS)fields[k].value=preset?.[k]||'';
   if(preset?.child_age&&!fields.child_age.value)fields.child_age.value=preset.child_age;
-  official.replaceMenu(preset?select.value:'');
+  official.replaceMenu(preset?select.value:'',effective?.official??null);
   pending=false;previous=select.value;keep.hidden=true;
   automatedSignature=menuSignature(currentProfile(),official.read());
-  msg.textContent=preset?'Cardápio de referência preenchido automaticamente. Confira as inclusões: a composição padrão por pacote ainda não foi confirmada pelo DocSales.':'Sem composição confirmada para este pacote. Os itens do pacote anterior não foram carregados; selecione ou preencha os novos itens.';
+  msg.textContent=effective?.source==='local_active'?'Cardápio da central · revisão '+effective.revision+' aplicada. Confira as escolhas finais do cliente.':preset?'Cardápio de referência preenchido automaticamente. Confira as inclusões: a composição padrão por pacote ainda não foi confirmada pelo DocSales.':'Sem composição confirmada para este pacote. Os itens do pacote anterior não foram carregados; selecione ou preencha os novos itens.';
+  if(menuRevisions===null)msg.textContent='Central indisponível. Nenhuma referência foi preenchida automaticamente; revise manualmente ou atualize os dados antes de salvar.';
   sec.open=true;
  }
- const applyButton=button('Aplicar cardápio de referência / substituir itens',apply);
+ const applyButton=button('Aplicar cardápio do pacote / substituir itens',apply);
  select.addEventListener('change',()=>{
   if(select.value===previous&&!pending)return;
   if(referenceMenuTransition(currentProfile(),official.read(),automatedSignature)==='replace')apply();
@@ -563,11 +635,11 @@ function renderProfileFields(f,form,r,getTotal){
  });
  sec.append(msg,applyButton,keep,g);f.insertBefore(pay,f.querySelector('.profile-section'));f.insertBefore(sec,pay);pay.append(paymentNote);
  // Do not modify saved event menus merely by reopening. For a new or empty draft use the reference.
- if(!r.id||(!r.contract_profile&&MENU_PRESETS[select.value]))apply();
+ if(!r.id||(!r.contract_profile&&MENU_PRESETS[select.value]&&!latestMenuRevision(menuRevisions,select.value,'active')))apply();
  else msg.textContent='Cardápio salvo preservado. Ao mudar o pacote, revise ou carregue a nova referência.';
  // A delayed catalog response may populate exact reference choices; keep the baseline in sync
  // only when nothing else has been manually changed.
- catalogPromise.then(()=>{if(automatedSignature!==null){const profile=currentProfile();if(JSON.stringify(menuValues(profile))===JSON.stringify(menuValues(MENU_PRESETS[select.value]))&&!pending)automatedSignature=menuSignature(profile,official.read());}}).catch(()=>{});
+ catalogPromise.then(()=>{if(automatedSignature!==null){const profile=currentProfile();if(JSON.stringify(menuValues(profile))===JSON.stringify(menuValues(effectivePackageMenu(menuRevisions,select.value)?.menu))&&!pending)automatedSignature=menuSignature(profile,official.read());}}).catch(()=>{});
  const schedule=renderPaymentSchedule(pay,p,getTotal);
  catalogPromise.then(res=>{
   const c=res?.[0]?.catalog,methods=officialPaymentOptions(c,'payment_methods');conditionChoices=officialPaymentOptions(c,'payment_conditions');
@@ -640,7 +712,7 @@ function renderDocSalesPreparation(host,r,v,error){
  for(const label of ['Visualizar contrato oficial','Gerar / enviar contrato']){const b=button(label,()=>{},'primary');b.disabled=true;actions.append(b);}
  panel.append(actions,el('p','Geração por modelo ainda não confirmada na API DocGen. O endpoint e-sign exige um PDF pronto e pode enviar notificações; ele não será usado como substituto. Documentos já vinculados podem ser consultados abaixo.','small'));host.append(panel);
 }
-async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='calendario';$('detail').classList.toggle('event-budget-dialog',r.kind==='funil');$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');let budget=null;const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){if(r.kind==='funil'&&['guests','amount'].includes(key))continue;const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=el('input');x.type='hidden';x.name='scope';x.value='recreio';f.prepend(x);}let profile=null;if(r.kind==='funil'){profile=renderProfileFields(f,form,r,()=>{try{return budget?.preview()?.total??null;}catch{return null;}});}form.append(f);if(r.kind==='funil') {form.classList.add('event-edit-form');budget=renderBudget(form,r,()=>profile?.refreshSchedule());profile?.refreshSchedule();}
+async function detail(r,initialTab=0){const menuRevisions=r.kind==='funil'&&r.scope==='recreio'?await loadPackageMenus().catch(()=>null):[];if(!token)return;const existing=!!r.id,editable=r.kind!=='calendario';$('detail').classList.toggle('event-budget-dialog',r.kind==='funil');$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');let budget=null;const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){if(r.kind==='funil'&&['guests','amount'].includes(key))continue;const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=el('input');x.type='hidden';x.name='scope';x.value='recreio';f.prepend(x);}let profile=null;if(r.kind==='funil'){profile=renderProfileFields(f,form,r,()=>{try{return budget?.preview()?.total??null;}catch{return null;}},menuRevisions);}form.append(f);if(r.kind==='funil') {form.classList.add('event-edit-form');budget=renderBudget(form,r,()=>profile?.refreshSchedule());profile?.refreshSchedule();}
  if(r.kind==='funil'){
  const out=el('div');out.setAttribute('role','status');out.setAttribute('aria-live','polite');
  const check=()=>{const data=Object.fromEntries(new FormData(form));availabilityOutput(out,roomAvailability(rows,{...data,id:r.id,scope:existing?r.scope:data.scope}));};
