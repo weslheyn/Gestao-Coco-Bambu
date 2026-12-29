@@ -136,6 +136,19 @@ function officialPaymentOptions(catalog,key){
  return Array.isArray(raw)?[...new Set(raw.filter(x=>typeof x==='string'||x?.active!==false).map(x=>typeof x==='string'?x:x?.name).filter(x=>typeof x==='string'&&x.trim()&&x.length<=160))]:[];
 }
 
+// The provider's payment condition is a single choice; negotiated details remain independent.
+function officialPaymentCondition(catalog,profile={}){
+ const options=officialPaymentOptions(catalog,'payment_conditions');
+ const custom=String(profile?.docsales_fields?.faturado_ou_antecipado||'').trim();
+ const detail=String(profile?.payment_terms||'').trim();
+ if(custom)return options.includes(custom)&&(!options.includes(detail)||detail===custom)?custom:null;
+ return options.includes(detail)?detail:null;
+}
+function applyPaymentCondition(profile,choice,options){
+ if(!options.includes(choice))return profile;
+ const old=String(profile?.payment_terms||'').trim();
+ return {...profile,payment_terms:!old||options.includes(old)?choice:profile.payment_terms,docsales_fields:{...docFieldValues(profile?.docsales_fields),faturado_ou_antecipado:choice}};
+}
 function docFieldChecks(catalog,values){
  const known=docFieldValues(values);
  return DOC_FIELD_KEYS.filter(k=>k==='tipo_servico'||Object.hasOwn(known,k)).map(key=>{
@@ -191,10 +204,10 @@ function officialPreparationChecks(catalog,r,v){
   ['service','Produto oficial correspondente à data',!!service],
   ['menu','Cardápio correspondente no catálogo',option('tipo_cardapio',r.package)],
   ['finance','Orçamento conciliado, incluindo extras e faixa infantil quando aplicável',financial],
-  ['payment','Condições e meio de pagamento',present(p.payment_terms)&&present(p.payment_method)]
+  ['payment','Condições e meio de pagamento',present(p.payment_method)&&(officialPaymentOptions(catalog,'payment_conditions').length?!!officialPaymentCondition(catalog,p):present(p.payment_terms))]
  ].map(([key,label,ok])=>({key,label,ok:!!ok}));
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -368,13 +381,13 @@ function renderBudget(form,r){
 }
 
 
-function renderDocFieldIntake(host,r,fields){
+function renderDocFieldIntake(host,r,fields,catalogPromise){
  const values=docFieldValues(r.contract_profile?.docsales_fields);
  const sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Campos oficiais do DocSales · cardápio, serviço e pagamento'));
  const message=el('p','Consultando catálogo autorizado…','small');sec.append(message);host.append(sec);
  const read=()=>({...values});
  if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read};}
- req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio').then(result=>{
+ catalogPromise.then(result=>{
   const data=result?.[0]?.catalog;
   if(!Array.isArray(data?.fields)){message.textContent='Catálogo indisponível. Os dados salvos foram preservados.';return;}
   message.textContent='Selecione os itens efetivamente contratados. As opções são da conta DocSales registrada nesta sessão; nenhuma seleção envia o contrato.';
@@ -383,6 +396,7 @@ function renderDocFieldIntake(host,r,fields){
    if(title==='Serviço e montagem')group.open=true;
    const grid=el('div',undefined,'form-grid');
    for(const key of keys){
+    if(key==='faturado_ou_antecipado'&&officialPaymentOptions(data,'payment_conditions').length)continue;
     const field=data.fields.find(x=>x.variable===key);if(!field)continue;
     const options=Array.isArray(field.options)?[...new Set(field.options.map(String))]:[];
     const label=(field.label||key)+(['valor_extra','custo_do_salao'].includes(key)?' (campo DocSales; não altera orçamento)':'');const prior=values[key]||'';
@@ -418,14 +432,32 @@ function renderDocFieldIntake(host,r,fields){
 
 function renderProfileFields(f,form,r){
  const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid'),pay=el('details',undefined,'wide profile-section'),payGrid=el('div',undefined,'form-grid');pay.open=true;pay.append(el('summary','Forma e condição de pagamento'),el('p','Informe meio de pagamento, sinal, saldo, parcelas e vencimentos negociados. Não há forma ou condição presumida.','small muted'),payGrid);
- for(const [k,label] of PROFILE_FIELDS){const l=el('label',label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);(['payment_method','payment_terms'].includes(k)?payGrid:g).append(l);}
+ for(const [k,label] of PROFILE_FIELDS){const l=el('label',k==='payment_terms'?'Detalhes negociados (sinal, saldo, parcelas e vencimentos)':label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);(['payment_method','payment_terms'].includes(k)?payGrid:g).append(l);}
  const msg=el('p','Selecione o pacote e confira o cardápio contratado. Os demais pacotes precisam ser detalhados.','small');
  const apply=()=>{const preset=MENU_PRESETS[f.querySelector('[name=package]').value];if(!preset){msg.textContent='Cardápio detalhado não disponível para este pacote. Preencha os itens manualmente.';return;}for(const [k] of MENU_KEYS)fields[k].value=preset[k]||'';if(preset.child_age)fields.child_age.value=preset.child_age;msg.textContent='Cardápio operacional de referência aplicado. Confira as inclusões antes de salvar.';};
  const select=f.querySelector('[name=package]');select.addEventListener('change',()=>{if(MENU_KEYS.every(([k])=>!fields[k].value))apply();else msg.textContent='O pacote mudou. Confira o menu ou clique em aplicar cardápio de referência.';});
  sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec,pay);
- const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');pay.append(paymentNote);if(canLink&&r.scope==='recreio')req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio').then(res=>{const c=res?.[0]?.catalog;for(const [field,key] of [['payment_method','payment_methods'],['payment_terms','payment_conditions']]){const choices=officialPaymentOptions(c,key);if(!choices.length)continue;const picker=el('select');picker.append(el('option','Selecionar opção registrada'));for(const name of choices){const o=el('option',name);o.value=name;picker.append(o);}picker.addEventListener('change',()=>{if(choices.includes(picker.value))fields[field].value=picker.value;});fields[field].parentElement.append(picker);}const methods=officialPaymentOptions(c,'payment_methods'),conditions=officialPaymentOptions(c,'payment_conditions');paymentNote.textContent=methods.length&&conditions.length?'Formas e condições registradas disponíveis.': methods.length?`${methods.length} meios ativos do DocSales disponíveis. Condição de pagamento: preencher e conferir na minuta oficial.`:'Meios e condições oficiais não disponíveis. Confira no DocSales.';}).catch(()=>{});
+ const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');pay.append(paymentNote);
+ const catalogPromise=canLink&&r.scope==='recreio'?req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio'):Promise.resolve([]);
+ let conditionChoices=[],conditionChoice='',conditionChanged=false;
+ function currentProfile(){return {...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()};}
  if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
- const official=renderDocFieldIntake(f,r,fields);return {read:()=>profileFor({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()})};
+ const official=renderDocFieldIntake(f,r,fields,catalogPromise);
+ catalogPromise.then(res=>{
+  const c=res?.[0]?.catalog,methods=officialPaymentOptions(c,'payment_methods');conditionChoices=officialPaymentOptions(c,'payment_conditions');
+  if(methods.length){const picker=el('select');const placeholder=el('option','Selecionar meio registrado');placeholder.value='';picker.append(placeholder);for(const name of methods){const o=el('option',name);o.value=name;picker.append(o);}picker.value=methods.includes(fields.payment_method.value)?fields.payment_method.value:'';picker.addEventListener('change',()=>{if(methods.includes(picker.value))fields.payment_method.value=picker.value;});fields.payment_method.parentElement.append(picker);fields.payment_method.addEventListener('input',()=>{picker.value=methods.includes(fields.payment_method.value)?fields.payment_method.value:'';});}
+  if(conditionChoices.length){
+   const l=el('label','Condição oficial DocSales'),picker=el('select'),placeholder=el('option','Selecione a condição');placeholder.value='';placeholder.disabled=true;picker.append(placeholder);
+   for(const name of conditionChoices){const o=el('option',name);o.value=name;picker.append(o);}
+   conditionChoice=officialPaymentCondition(c,currentProfile())||'';picker.value=conditionChoice;
+   const raw=p.docsales_fields?.faturado_ou_antecipado;
+   if(raw&&!conditionChoice)paymentNote.textContent='Condição anterior não confirmada ou divergente. Selecione uma condição oficial para corrigir sem perder os detalhes negociados.';
+   else paymentNote.textContent=methods.length+' meios e '+conditionChoices.length+' condições confirmados no DocSales.';
+   picker.addEventListener('change',()=>{if(!conditionChoices.includes(picker.value))return;conditionChoice=picker.value;conditionChanged=true;const next=applyPaymentCondition(currentProfile(),conditionChoice,conditionChoices);fields.payment_terms.value=next.payment_terms||'';paymentNote.textContent='Condição selecionada. Confira detalhes de sinal, parcelas e vencimentos antes de salvar.';});
+   l.append(picker);payGrid.prepend(l);
+  }else if(methods.length)paymentNote.textContent=methods.length+' meios ativos. Condições oficiais indisponíveis; confira na minuta.';
+ }).catch(()=>{});
+ return {read:()=>{let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);return profileFor(profile);}};
 }
 function renderDocSalesPreparation(host,r,v,error){
  host.replaceChildren();
@@ -451,7 +483,7 @@ function renderDocSalesPreparation(host,r,v,error){
     const service=officialCatalogMatch(data,r);
     out.append(el('h4','Serviço correspondente ao pacote e à data'),el('p',service?service.name+' · ID '+service.id:'Sem produto correspondente confirmado. O pacote atual permanece preservado.','notice'));
     if(service&&Number.isFinite(service.price))out.append(el('p','Preço de referência do catálogo: '+money(service.price)+' (não altera o orçamento).','small'));
-    const checks=[...officialPreparationChecks(data,r,v),...docFieldChecks(data,r.contract_profile?.docsales_fields),{label:'Preço de referência informado no catálogo',ok:catalogPrice(service)!==null},{label:'Forma de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_methods').includes(r.contract_profile?.payment_method)},{label:'Condição de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_conditions').includes(r.contract_profile?.payment_terms)}],complete=checks.filter(q=>q.ok).length;
+    const checks=[...officialPreparationChecks(data,r,v),...docFieldChecks(data,r.contract_profile?.docsales_fields),{label:'Preço de referência informado no catálogo',ok:catalogPrice(service)!==null},{label:'Forma de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_methods').includes(r.contract_profile?.payment_method)},{label:'Condição de pagamento correspondente ao catálogo oficial',ok:!!officialPaymentCondition(data,r.contract_profile)}],complete=checks.filter(q=>q.ok).length;
     const review=el('details',undefined,'card');review.append(el('summary','Conferência do cadastro · '+complete+'/'+checks.length+' itens informados'));
     if(complete<checks.length){review.open=true;for(const check of checks.filter(q=>!q.ok))review.append(el('p','A conferir: '+check.label,'small'));}
     if(complete===checks.length)review.append(el('p','Cadastro preenchido. A geração oficial ainda depende da confirmação da API.','small'));
