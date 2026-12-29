@@ -126,14 +126,14 @@ const docFieldValues=values=>Object.fromEntries(DOC_FIELD_KEYS.filter(k=>typeof 
 
 const DOC_ACCOUNT_FIELDS=['dados_bancarios','diretor_da_loja','diretor_da_loja_2','e_mail_do_diretor_1','e_mail_do_diretor_2','e_mail_loja'];
 const DOC_CANONICAL_FIELDS=['nome_do_evento','data_do_evento','horario_inicio_do_evento','horario_fim_do_evento','lay_out','quantidade_de_pessoas','tipo_cardapio','salao'];
-function catalogPrice(service){return typeof service?.price==='number'&&Number.isFinite(service.price)&&service.price>0?service.price:null;}
+function catalogPrice(service){return service?.active!==false&&typeof service?.price==='number'&&Number.isFinite(service.price)&&service.price>0?service.price:null;}
 function catalogCoverage(catalog){
  const services=Array.isArray(catalog?.services)?catalog.services:[];
  return {services:services.length,priced:services.filter(x=>catalogPrice(x)!==null).length,fields:(catalog?.fields||[]).length,unclassified:(catalog?.fields||[]).filter(f=>![...DOC_FIELD_KEYS,...DOC_CANONICAL_FIELDS,...DOC_ACCOUNT_FIELDS].includes(f.variable)).map(f=>f.variable)};
 }
 function officialPaymentOptions(catalog,key){
  const raw=catalog?.[key];
- return Array.isArray(raw)?[...new Set(raw.map(x=>typeof x==='string'?x:x?.name).filter(x=>typeof x==='string'&&x.trim()&&x.length<=160))]:[];
+ return Array.isArray(raw)?[...new Set(raw.filter(x=>typeof x==='string'||x?.active!==false).map(x=>typeof x==='string'?x:x?.name).filter(x=>typeof x==='string'&&x.trim()&&x.length<=160))]:[];
 }
 
 function docFieldChecks(catalog,values){
@@ -164,7 +164,7 @@ function officialCatalogMatch(catalog,r){
  const p=catalogNorm(r.package),date=r.event_date;
  if(!['perola','bronze','silver','gold','premium'].includes(p)||!validDate(date))return null;
  const weekend=[0,6].includes(new Date(date+'T00:00:00Z').getUTCDay()),year=date.slice(0,4);
- const matches=(catalog?.services||[]).filter(s=>{const n=catalogNorm(s.name);return new RegExp('^'+p+'(?:\\s|\\(|-)').test(n)&&n.includes(year)&&(weekend?/sab.*dom/.test(n):/seg.*sex/.test(n));});
+ const matches=(catalog?.services||[]).filter(s=>{if(s.active===false)return false;const n=catalogNorm(s.name);return new RegExp('^'+p+'(?:\\s|\\(|-)').test(n)&&n.includes(year)&&(weekend?/sab.*dom/.test(n):/seg.*sex/.test(n));});
  return matches.length===1?matches[0]:null;
 }
 function officialMappedFields(r,v){
@@ -423,7 +423,7 @@ function renderProfileFields(f,form,r){
  const apply=()=>{const preset=MENU_PRESETS[f.querySelector('[name=package]').value];if(!preset){msg.textContent='Cardápio detalhado não disponível para este pacote. Preencha os itens manualmente.';return;}for(const [k] of MENU_KEYS)fields[k].value=preset[k]||'';if(preset.child_age)fields.child_age.value=preset.child_age;msg.textContent='Cardápio operacional de referência aplicado. Confira as inclusões antes de salvar.';};
  const select=f.querySelector('[name=package]');select.addEventListener('change',()=>{if(MENU_KEYS.every(([k])=>!fields[k].value))apply();else msg.textContent='O pacote mudou. Confira o menu ou clique em aplicar cardápio de referência.';});
  sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec,pay);
- const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');pay.append(paymentNote);if(canLink&&r.scope==='recreio')req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio').then(res=>{const c=res?.[0]?.catalog;for(const [field,key] of [['payment_method','payment_methods'],['payment_terms','payment_conditions']]){const choices=officialPaymentOptions(c,key);if(!choices.length)continue;const picker=el('select');picker.append(el('option','Selecionar opção registrada'));for(const name of choices){const o=el('option',name);o.value=name;picker.append(o);}picker.addEventListener('change',()=>{if(choices.includes(picker.value))fields[field].value=picker.value;});fields[field].parentElement.append(picker);}const methods=officialPaymentOptions(c,'payment_methods'),conditions=officialPaymentOptions(c,'payment_conditions');paymentNote.textContent=methods.length&&conditions.length?'Formas e condições registradas disponíveis.': 'Lista oficial de formas/condições incompleta. Preenchimento manual deve ser conferido no DocSales.';}).catch(()=>{});
+ const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');pay.append(paymentNote);if(canLink&&r.scope==='recreio')req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio').then(res=>{const c=res?.[0]?.catalog;for(const [field,key] of [['payment_method','payment_methods'],['payment_terms','payment_conditions']]){const choices=officialPaymentOptions(c,key);if(!choices.length)continue;const picker=el('select');picker.append(el('option','Selecionar opção registrada'));for(const name of choices){const o=el('option',name);o.value=name;picker.append(o);}picker.addEventListener('change',()=>{if(choices.includes(picker.value))fields[field].value=picker.value;});fields[field].parentElement.append(picker);}const methods=officialPaymentOptions(c,'payment_methods'),conditions=officialPaymentOptions(c,'payment_conditions');paymentNote.textContent=methods.length&&conditions.length?'Formas e condições registradas disponíveis.': methods.length?`${methods.length} meios ativos do DocSales disponíveis. Condição de pagamento: preencher e conferir na minuta oficial.`:'Meios e condições oficiais não disponíveis. Confira no DocSales.';}).catch(()=>{});
  if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
  const official=renderDocFieldIntake(f,r,fields);return {read:()=>profileFor({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()})};
 }
