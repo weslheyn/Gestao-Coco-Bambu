@@ -240,7 +240,16 @@ function officialPreparationChecks(catalog,r,v){
   ['payment','Condições e meio de pagamento',present(p.payment_method)&&(officialPaymentOptions(catalog,'payment_conditions').length?!!officialPaymentCondition(catalog,p):present(p.payment_terms))]
  ].map(([key,label,ok])=>({key,label,ok:!!ok}));
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage};return;}
+function connectionStatus(result){
+ const state=result?.state;
+ const labels={credential_missing:'Credencial do DocSales ainda não configurada no backend.',provider_denied:'DocSales não autorizou a consulta. Confira a credencial e as permissões.',endpoint_unavailable:'Rota de consulta indisponível no provedor.',rate_limited:'Limite de consultas atingido. Tente mais tarde.',unavailable:'Não foi possível conectar ao DocSales.',schema_unrecognized:'DocSales respondeu, mas a estrutura não foi reconhecida.'};
+ if(state!=='catalog_read')return {ok:false,message:labels[state]||'Não foi possível confirmar a conexão.',counts:[]};
+ const categories=[['models','Modelos'],['products','Serviços/produtos'],['fields','Campos'],['payment','Meios/condições'],['signers','Tipos de assinatura']];
+ const counts=categories.flatMap(([key,label])=>{const c=result.categories?.[key];return c?.recognized===true&&Number.isSafeInteger(c.count)&&c.count>=0?[{label,count:c.count}]:[];});
+ if(!counts.length)return {ok:false,message:'DocSales respondeu, mas nenhuma categoria foi reconhecida.',counts:[]};
+ return {ok:true,message:'Consulta de leitura autenticada confirmada. Nenhum contrato foi criado ou enviado.',counts};
+}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -284,6 +293,18 @@ function render(){const box=$('content');box.replaceChildren();$('title').textCo
  case 'Relatórios':box.append(el('p','Exportação autenticada dos registros filtrados. Funil e calendário são identificados separadamente.'),button('Baixar CSV do filtro',()=>exportCsv(list),'primary'),table(list,eventCols,detail));break;
 }}
 
+function renderConnectionCheck(host){
+ const panel=el('section',undefined,'panel'),out=el('div');out.setAttribute('role','status');out.setAttribute('aria-live','polite');
+ panel.append(el('h3','Conexão DocSales'),el('p','Verifica somente a leitura do cadastro pelo backend. Não atualiza o catálogo salvo nem autoriza emissão.','small muted'),out);
+ const check=button('Testar conexão com DocSales',async()=>{
+  if(isDemoConfig(config)){out.replaceChildren(el('p','Não disponível na demonstração sem dados reais.','notice'));return;}
+  check.disabled=true;out.replaceChildren(el('p','Consultando o DocSales…','small'));
+  try{const v=connectionStatus(await req('/functions/v1/ep-docsales-catalog',{method:'POST',body:{}}));out.replaceChildren(el('p',v.message,v.ok?'small':'notice'));for(const item of v.counts)out.append(el('p',item.label+': '+item.count,'small'));}
+  catch{out.replaceChildren(el('p','Não foi possível verificar a conexão com a sessão atual.','notice'));}
+  finally{check.disabled=false;}
+ });
+ panel.append(check);host.append(panel);
+}
 function renderOfficialPackages(box){
  const panel=el('section',undefined,'panel'),out=el('div');
  panel.append(el('h2','Catálogo DocSales · Recreio'),el('p','Fonte: último catálogo autorizado. Os preços existentes nos eventos não são alterados.','small muted'),out);
@@ -292,6 +313,7 @@ function renderOfficialPackages(box){
  for(const p of root.EVENTOS_PACOTES||[]){const c=el('article',undefined,'card');c.append(el('h3',p.nome),el('p',p.servico+' · '+p.duracao+' · mínimo '+p.minPessoas),el('p','Preço comercial não confirmado neste catálogo.','small muted'));g.append(c);}
  legacy.append(g);box.append(panel,legacy);
  if(!canLink){out.append(el('p','Catálogo restrito à gerência autorizada.','notice'));return;}
+ renderConnectionCheck(panel);
  const load=async()=>{out.replaceChildren(el('p','Consultando catálogo registrado…'));
   try{const data=(await req('/rest/v1/ep_docsales_catalog?select=captured_at,catalog&id=eq.recreio'))?.[0];
    if(!data||!Array.isArray(data.catalog?.services)){out.replaceChildren(el('p','Catálogo indisponível. Nenhum valor antigo será usado automaticamente.','notice'));return;}
