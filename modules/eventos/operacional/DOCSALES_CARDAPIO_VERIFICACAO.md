@@ -20,3 +20,22 @@
 - Tentativa de teste com Chromium local: inicialização falhou por ausência do executável binário. Não se considera esta versão visualmente homologada por esse teste.
 
 Escopo: branch migracao/eventos-preview, módulo Eventos somente. Não houve escrita em DocSales, Supabase, Firebase, Caixa ou main nesta etapa.
+
+## Homologação de navegador — 29/12/2026
+
+Código testado: blob `f064b3c843e711f9014e6b868bfe4b7c33970879` (commit `a128a0afc60c06f87d40793b440bfa24834a702e`).
+Ambiente: prévia local isolada, transporte simulado, 16 registros fictícios iniciais; sem conexão operacional com Supabase ou DocSales. A prévia foi encerrada após os testes.
+
+| Cenário | Resultado observado |
+|---|---|
+| Desktop: selecionar Água em novo evento | Campo Bebidas contratadas preenchido automaticamente |
+| Desktop: adicionar Refrigerantes e remover Água | Resumo atualizado para cada alteração |
+| Desktop: editar descrição personalizada e alterar seleção | Descrição preservada, advertência exibida |
+| Desktop: salvar sem resolver divergência | Salvamento bloqueado com mensagem explícita |
+| Desktop: atualizar descrição com seleções e salvar | Registro salvo, 17 registros fictícios; reabertura preservou Refrigerantes e Água |
+| Desktop: criar O.S. | Revisão 1 criada, visualização salva contém os dois itens em linhas distintas |
+| Desktop: aba Contrato | Ambas as bebidas exibidas na preparação; emissão oficial permanece bloqueada |
+| Celular: iframe com viewport 390 × 844 px | Cadastro acessível, seleção e gravação simulada funcionais |
+| Celular: novo evento, marcar Água e salvar sem clicar em sincronizar | O.S. do evento reaberto exibe Água automaticamente |
+
+As verificações unitárias foram reexecutadas com sucesso. O teste de navegador complementa a tentativa anterior que não iniciou. Não valida emissão, assinatura, download real, catálogo oficial por pacote nem persistência em Supabase. Consulta recente ao suporte: mensagem enviada localizada; nenhuma resposta encontrada na busca. Nenhum contrato real foi criado ou enviado.
