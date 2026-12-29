@@ -122,6 +122,33 @@ const DOC_FIELD_GROUPS=[
  ['Pagamento e valores adicionais',['faturado_ou_antecipado','data_do_faturamento','limite_de_dias_para_pagamento_antes_da_data_reservada','observacoes_sobre_o_pagamento','politica_de_pagamento_da_loja','valor_extra']],
 ];
 const DOC_FIELD_KEYS=DOC_FIELD_GROUPS.flatMap(x=>x[1]);
+const MENU_DOC_MAP={menu_starters:['entradas'],menu_mains:['camarao','peixes','carne_frango','carne','frango','lagosta','massas','arroz','saladas','buffet','buffet_infantil','coquetel','ilha_gourmet'],menu_desserts:['sobremesa'],menu_drinks:['bebidas'],menu_coffee:['coffee_break'],menu_equipment:['audio_visual'],menu_playroom:['brinquedoteca']};
+const MENU_DOC_KEYS=[...new Set(Object.values(MENU_DOC_MAP).flat())];
+// Explicit item correspondence for the two existing reference menus, not official package defaults.
+// The provider snapshot contains domains, not package-to-item assignments. Never select every option.
+const MENU_REFERENCE_CHOICES={
+ 'Pérola':{entradas:['Dadinho de tapioca com geléia de pimenta','Mini Croquete de Bacalhau'],camarao:['Camarão Praia de Olinda','File Parmegiana (Arroz com Fritas)'],peixes:['Tilápia Pescador'],sobremesa:['Pudim de leite'],bebidas:['Água sem gás','Água com gás','Refrigerantes (coca-cola e guaraná normal e zero)','Café nespresso com mini brigadeiro'],audio_visual:['Microfone'],brinquedoteca:['Cortesia']},
+ 'Mini Coffee + Buffet':{saladas:['Saladinha Caesar'],camarao:['F1 Camarao Internacional','F1 Carne de Sol','F1 Frango Parmegiana','F1 Tilápia Meuniere'],sobremesa:['Mini cocada'],bebidas:['Água sem gás','Água com gás','Refrigerantes (coca-cola e guaraná normal e zero)','Café (garrafa)','Chocolate em pó'],coffee_break:['Pães','Ovos mexidos','Manteiga','Bolos caseiros','Sanduíches','Agua Saborizada']}
+};
+function referenceMenuSelections(catalog,pack){
+ const choices=MENU_REFERENCE_CHOICES[pack]||{}, result={};
+ for(const [key,items] of Object.entries(choices)){
+  const field=catalog?.fields?.find(f=>f.variable===key);
+  if(field?.field_type!=='lomv'||!Array.isArray(field.options))continue;
+  const selected=items.map(item=>officialDomainMatch(catalog,key,item)).filter(Boolean);
+  if(selected.length)result[key]=[...new Set(selected)].join('\n');
+ }
+ return result;
+}
+const menuValues=profile=>Object.fromEntries(MENU_KEYS.map(([k])=>[k,String(profile?.[k]||'')]));
+const menuSignature=(profile,official={})=>JSON.stringify([menuValues(profile),Object.fromEntries(MENU_DOC_KEYS.map(k=>[k,String(official[k]||'')]))]);
+function referenceMenuTransition(current,official,automatedSignature){
+ const signature=menuSignature(current,official);
+ if(signature===automatedSignature)return 'replace';
+ if(MENU_KEYS.every(([k])=>!String(current?.[k]||'').trim())&&MENU_DOC_KEYS.every(k=>!String(official[k]||'').trim()))return 'replace';
+ return 'review';
+}
+
 const docFieldValues=values=>Object.fromEntries(DOC_FIELD_KEYS.filter(k=>typeof values?.[k]==='string'&&values[k].length<=1500&&values[k].trim()).map(k=>[k,values[k]]));
 
 const DOC_ACCOUNT_FIELDS=['dados_bancarios','diretor_da_loja','diretor_da_loja_2','e_mail_do_diretor_1','e_mail_do_diretor_2','e_mail_loja'];
@@ -249,7 +276,7 @@ function connectionStatus(result){
  if(!counts.length)return {ok:false,message:'DocSales respondeu, mas nenhuma categoria foi reconhecida.',counts:[]};
  return {ok:true,message:'Consulta de leitura autenticada confirmada. Nenhum contrato foi criado ou enviado.',counts};
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus,referenceMenuSelections,menuSignature,referenceMenuTransition};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -438,14 +465,16 @@ function renderBudget(form,r,onUpdate=()=>{}){
 
 
 function renderDocFieldIntake(host,r,fields,catalogPromise){
- const values=docFieldValues(r.contract_profile?.docsales_fields);
+ const values=docFieldValues(r.contract_profile?.docsales_fields),syncs={};let data=null,queuedMenu=null;
+ const replaceMenu=pack=>{queuedMenu=pack;for(const key of MENU_DOC_KEYS)delete values[key];if(data)Object.assign(values,referenceMenuSelections(data,pack));for(const key of MENU_DOC_KEYS)syncs[key]?.();};
  const sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Campos oficiais do DocSales · cardápio, serviço e pagamento'));
  const message=el('p','Consultando catálogo autorizado…','small');sec.append(message);host.append(sec);
  const read=()=>({...values});
- if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read};}
+ if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read,replaceMenu};}
  catalogPromise.then(result=>{
-  const data=result?.[0]?.catalog;
+  data=result?.[0]?.catalog;
   if(!Array.isArray(data?.fields)){message.textContent='Catálogo indisponível. Os dados salvos foram preservados.';return;}
+  if(queuedMenu!==null)replaceMenu(queuedMenu);
   message.textContent='Selecione os itens efetivamente contratados. As opções são da conta DocSales registrada nesta sessão; nenhuma seleção envia o contrato.';
   for(const [title,keys] of DOC_FIELD_GROUPS){
    const group=el('details',undefined,'os-section');group.append(el('summary',title));
@@ -458,24 +487,24 @@ function renderDocFieldIntake(host,r,fields,catalogPromise){
     const label=(field.label||key)+(['valor_extra','custo_do_salao'].includes(key)?' (campo DocSales; não altera orçamento)':'');const prior=values[key]||'';
     if(field.field_type==='lomv'&&options.length){
      const outer=el('details',undefined,'profile-section');const summary=el('summary',label);outer.append(summary);
-     const selected=new Set(prior?prior.split('\n'):[]);const list=el('div');
+     const selected=new Set(prior?prior.split('\n'):[]);const list=el('div'),checks=[];
      const update=()=>{values[key]=[...selected].join('\n');summary.textContent=label+' ('+selected.size+')';};
      for(const opt of [...new Set([...options,...selected])]){
-      const row=el('label',undefined,'extra-check'),c=el('input');c.type='checkbox';c.checked=selected.has(opt);row.append(c,el('span',opt+(options.includes(opt)?'':' · não consta no catálogo atual')));
+      const row=el('label',undefined,'extra-check'),c=el('input');c.type='checkbox';c.checked=selected.has(opt);checks.push([opt,c]);row.append(c,el('span',opt+(options.includes(opt)?'':' · não consta no catálogo atual')));
       c.addEventListener('change',()=>{if(c.checked){selected.add(opt);if([...selected].join('\n').length>1500){selected.delete(opt);c.checked=false;message.textContent='Limite de 1500 caracteres por categoria. Revise a seleção.';return;}}else selected.delete(opt);update();});list.append(row);
      }
-     outer.append(list);update();grid.append(outer);
+     syncs[key]=()=>{selected.clear();for(const val of String(values[key]||'').split('\n').filter(Boolean))selected.add(val);for(const [opt,checkbox] of checks)checkbox.checked=selected.has(opt);update();};outer.append(list);update();grid.append(outer);
     }else{
      const l=el('label',label),input=el(options.length?'select':'input');
      if(options.length){const first=el('option','Selecione');first.value='';input.append(first);for(const opt of [...new Set([...options,...(prior?[prior]:[])])]){const o=el('option',opt+(options.includes(opt)?'':' · não consta no catálogo atual'));o.value=opt;input.append(o);}}
      else{input.type=key.startsWith('horario_')?'time':key.startsWith('data_')?'date':'text';input.maxLength=1500;}
-     input.value=prior;input.addEventListener('input',()=>{values[key]=input.value;});input.addEventListener('change',()=>{values[key]=input.value;});l.append(input);grid.append(l);
+     input.value=prior;syncs[key]=()=>{input.value=values[key]||'';};input.addEventListener('input',()=>{values[key]=input.value;});input.addEventListener('change',()=>{values[key]=input.value;});l.append(input);grid.append(l);
     }
    }
    group.append(grid);sec.append(group);
   }
   const copy=button('Atualizar cardápio operacional com seleções',()=>{
-   const mapping={menu_starters:['entradas'],menu_mains:['camarao','peixes','carne_frango','carne','frango','lagosta','massas','arroz','saladas','buffet','buffet_infantil','coquetel','ilha_gourmet'],menu_desserts:['sobremesa'],menu_drinks:['bebidas'],menu_coffee:['coffee_break'],menu_equipment:['audio_visual'],menu_playroom:['brinquedoteca']};
+   const mapping=MENU_DOC_MAP;
    const combined=Object.fromEntries(Object.entries(mapping).map(([target,keys])=>[target,keys.filter(k=>values[k]).map(k=>values[k]).join('\n')]));
    if(Object.values(combined).some(v=>v.length>1500)){message.textContent='Algumas seleções excedem o limite do resumo de O.S.; revise antes de copiar.';return;}
    for(const [target,value] of Object.entries(combined))if(value)fields[target].value=value;
@@ -483,7 +512,7 @@ function renderDocFieldIntake(host,r,fields,catalogPromise){
   });
   sec.append(copy);
  }).catch(()=>{message.textContent='Não foi possível consultar o catálogo. Os dados salvos foram preservados.';});
- return {read};
+ return {read,replaceMenu};
 }
 
 function renderPaymentSchedule(host,profile,getTotal){
@@ -507,16 +536,38 @@ function renderPaymentSchedule(host,profile,getTotal){
 function renderProfileFields(f,form,r,getTotal){
  const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid'),pay=el('details',undefined,'wide profile-section'),payGrid=el('div',undefined,'form-grid');pay.open=true;pay.append(el('summary','Forma e condição de pagamento'),el('p','Informe meio de pagamento, sinal, saldo, parcelas e vencimentos negociados. Não há forma ou condição presumida.','small muted'),payGrid);
  for(const [k,label] of PROFILE_FIELDS){const l=el('label',k==='payment_terms'?'Detalhes negociados (sinal, saldo, parcelas e vencimentos)':label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);(['payment_method','payment_terms'].includes(k)?payGrid:g).append(l);}
- const msg=el('p','Selecione o pacote e confira o cardápio contratado. Os demais pacotes precisam ser detalhados.','small');
- const apply=()=>{const preset=MENU_PRESETS[f.querySelector('[name=package]').value];if(!preset){msg.textContent='Cardápio detalhado não disponível para este pacote. Preencha os itens manualmente.';return;}for(const [k] of MENU_KEYS)fields[k].value=preset[k]||'';if(preset.child_age)fields.child_age.value=preset.child_age;msg.textContent='Cardápio operacional de referência aplicado. Confira as inclusões antes de salvar.';};
- const select=f.querySelector('[name=package]');select.addEventListener('change',()=>{if(MENU_KEYS.every(([k])=>!fields[k].value))apply();else msg.textContent='O pacote mudou. Confira o menu ou clique em aplicar cardápio de referência.';});
- sec.append(button('Aplicar cardápio de referência',apply),msg,g);f.append(sec,pay);
- const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');pay.append(paymentNote);
+ const msg=el('p','Selecione o pacote para carregar o cardápio disponível.','small');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
+ const select=f.querySelector('[name=package]');let pending=false,automatedSignature=null,previous=select.value;
+ const paymentNote=el('p','Formas e condições oficiais não carregadas. Preenchimento manual, sujeito a confirmação.','small muted');
  const catalogPromise=canLink&&r.scope==='recreio'?req('/rest/v1/ep_docsales_catalog?select=catalog&id=eq.recreio'):Promise.resolve([]);
+ const official=renderDocFieldIntake(f,r,fields,catalogPromise);
  let conditionChoices=[],conditionChoice='',conditionChanged=false;
  function currentProfile(){return {...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()};}
- if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
- const official=renderDocFieldIntake(f,r,fields,catalogPromise);
+ const keep=button('Manter cardápio como personalizado',()=>{pending=false;automatedSignature=null;previous=select.value;keep.hidden=true;msg.textContent='Cardápio personalizado mantido por escolha do operador. Confira a composição para o novo pacote.';});
+ keep.hidden=true;
+ function apply(){
+  const preset=MENU_PRESETS[select.value];
+  for(const [k] of MENU_KEYS)fields[k].value=preset?.[k]||'';
+  if(preset?.child_age&&!fields.child_age.value)fields.child_age.value=preset.child_age;
+  official.replaceMenu(preset?select.value:'');
+  pending=false;previous=select.value;keep.hidden=true;
+  automatedSignature=menuSignature(currentProfile(),official.read());
+  msg.textContent=preset?'Cardápio de referência preenchido automaticamente. Confira as inclusões: a composição padrão por pacote ainda não foi confirmada pelo DocSales.':'Sem composição confirmada para este pacote. Os itens do pacote anterior não foram carregados; selecione ou preencha os novos itens.';
+  sec.open=true;
+ }
+ const applyButton=button('Aplicar cardápio de referência / substituir itens',apply);
+ select.addEventListener('change',()=>{
+  if(select.value===previous&&!pending)return;
+  if(referenceMenuTransition(currentProfile(),official.read(),automatedSignature)==='replace')apply();
+  else{pending=true;keep.hidden=false;sec.open=true;msg.textContent='O pacote mudou. Existem itens já cadastrados ou personalizados: aplique a nova referência (limpa os itens anteriores) ou confirme que deseja mantê-los como cardápio personalizado.';}
+ });
+ sec.append(msg,applyButton,keep,g);f.insertBefore(pay,f.querySelector('.profile-section'));f.insertBefore(sec,pay);pay.append(paymentNote);
+ // Do not modify saved event menus merely by reopening. For a new or empty draft use the reference.
+ if(!r.id||(!r.contract_profile&&MENU_PRESETS[select.value]))apply();
+ else msg.textContent='Cardápio salvo preservado. Ao mudar o pacote, revise ou carregue a nova referência.';
+ // A delayed catalog response may populate exact reference choices; keep the baseline in sync
+ // only when nothing else has been manually changed.
+ catalogPromise.then(()=>{if(automatedSignature!==null){const profile=currentProfile();if(JSON.stringify(menuValues(profile))===JSON.stringify(menuValues(MENU_PRESETS[select.value]))&&!pending)automatedSignature=menuSignature(profile,official.read());}}).catch(()=>{});
  const schedule=renderPaymentSchedule(pay,p,getTotal);
  catalogPromise.then(res=>{
   const c=res?.[0]?.catalog,methods=officialPaymentOptions(c,'payment_methods');conditionChoices=officialPaymentOptions(c,'payment_conditions');
@@ -532,7 +583,7 @@ function renderProfileFields(f,form,r,getTotal){
    l.append(picker);payGrid.prepend(l);
   }else if(methods.length)paymentNote.textContent=methods.length+' meios ativos. Condições oficiais indisponíveis; confira na minuta.';
  }).catch(()=>{});
- return {refreshSchedule:schedule.update,read:()=>{let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);const items=schedule.read();if(items.length)profile.payment_schedule=items;return profileFor(profile);}};
+ return {refreshSchedule:schedule.update,read:()=>{if(pending)throw Error('Confirme o cardápio após mudar o pacote antes de salvar.');let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);const items=schedule.read();if(items.length)profile.payment_schedule=items;return profileFor(profile);}};
 }
 function renderDocSalesPreparation(host,r,v,error){
  host.replaceChildren();
@@ -543,6 +594,9 @@ function renderDocSalesPreparation(host,r,v,error){
   const f=el('div');f.append(el('span',label,'small muted'),el('strong',value||'A definir'));facts.append(f);
  }
  panel.append(facts);
+ const menu=el('details',undefined,'panel');menu.append(el('summary','Alimentos e bebidas selecionados'));const listed=MENU_KEYS.filter(([key])=>r.contract_profile?.[key]);
+ if(listed.length){menu.open=true;for(const [key,label] of listed){menu.append(el('strong',label),el('p',r.contract_profile[key],'small'));}}
+ else menu.append(el('p','Cardápio não preenchido ou aguardando conferência.','small muted'));panel.append(menu);
  const payment=paymentScheduleSummary(r.contract_profile?.payment_schedule,v?.total);const paymentPanel=el('section',undefined,'panel');paymentPanel.append(el('h4','Cronograma de pagamentos'),el('p',payment.error||(!payment.schedule.length?'Nenhum pagamento programado.':payment.ok?'Pagamentos conciliados com o orçamento.':payment.difference===null?'Orçamento indisponível para conciliação.':payment.difference>0?'Falta programar '+money(payment.difference/100):'Excede o orçamento em '+money(-payment.difference/100)),'notice'));if(payment.schedule.length){const list=el('div');for(const item of payment.schedule)list.append(el('p',item.type+' · '+dateLabel(item.due_date)+' · '+money(item.amount_cents/100),'small'));paymentPanel.append(list);}panel.append(paymentPanel);
  if(error)panel.append(el('p',error,'small'));
  if(canLink&&r.scope==='recreio'){
@@ -596,7 +650,7 @@ async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='c
  const bar=el('nav',undefined,'edit-tabs');bar.setAttribute('aria-label','Cadastro do evento');
  const total=el('div',r.amount==null?'Orçamento a definir':'Valor salvo: '+money(r.amount),'event-saved-total');function showEstimate(){const v=form.querySelector('.budget-grand strong');if(v&&v.textContent!=='—')total.textContent='Orçamento em tela: '+v.textContent;}form.addEventListener('input',showEstimate);form.addEventListener('click',()=>queueMicrotask(showEstimate));
  c.insertBefore(bar,form);c.insertBefore(total,form);c.append(contract,operational);
- const live=el('div');contract.append(live);function updateLive(){const d=Object.fromEntries(new FormData(form));let v={...r,...patchFor(d),scope:r.scope||'recreio'};let fin=null,error='';try{v.contract_profile=profile.read();fin=budget.preview();}catch(e){error=e.message;}renderDocSalesPreparation(live,v,fin,error);}
+ const live=el('div');contract.append(live);function updateLive(){const d=Object.fromEntries(new FormData(form));let v={...r,...patchFor(d),scope:r.scope||'recreio',contract_profile:{}};let fin=null,error='';try{v.contract_profile=profile.read();fin=budget.preview();}catch(e){error=e.message;}renderDocSalesPreparation(live,v,fin,error);}
  const buttons=['Dados do evento','Orçamento','Contrato','Planejamento operacional'].map((label,i)=>button(label,()=>switchTab(i)));
  buttons.forEach(x=>bar.append(x));
  function switchTab(i){sections.forEach((v,j)=>{if(v)v.hidden=j!==i;});form.hidden=i>1;if(avail)avail.hidden=i!==0;if(i===2)updateLive();buttons.forEach((x,j)=>{x.classList.toggle('active',i===j);x.setAttribute('aria-pressed',String(i===j));});}
@@ -748,4 +802,5 @@ $('new').addEventListener('click',()=>detail(safeDraft(tab==='Funil'?'funil':tab
 $('close').addEventListener('click',()=>$('detail').close());
 const hash=new URLSearchParams(location.hash.slice(1));if(hash.has('access_token')){history.replaceState(null,'',location.pathname+location.search);if(!isDemoConfig(config))acceptToken(hash.get('access_token'),hash.get('expires_in')).catch(e=>{clear();loginMsg(e.message);});}
 })(typeof window==='undefined'?globalThis:window);
+
 
