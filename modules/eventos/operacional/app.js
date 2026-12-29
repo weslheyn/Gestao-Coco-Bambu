@@ -159,7 +159,21 @@ function docFieldChecks(catalog,values){
  });
 }
 
-const profileFor=(profile={})=>({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,String(profile?.[k]??'')])),...(Object.keys(docFieldValues(profile?.docsales_fields)).length?{docsales_fields:docFieldValues(profile.docsales_fields)}:{})});
+const PAYMENT_INSTALLMENT_TYPES=['sinal','parcela','saldo','integral'];
+function normalizePaymentSchedule(value){
+ if(value===undefined)return [];
+ if(!Array.isArray(value)||value.length>24)throw Error('Informe até 24 pagamentos.');
+ return value.map((row,i)=>{
+  if(!row||!PAYMENT_INSTALLMENT_TYPES.includes(row.type)||!validDate(row.due_date)||!Number.isSafeInteger(row.amount_cents)||row.amount_cents<=0||row.amount_cents>10000000000)throw Error('Pagamento '+(i+1)+': informe tipo, vencimento e valor positivo.');
+  return {type:row.type,due_date:row.due_date,amount_cents:row.amount_cents};
+ });
+}
+function paymentScheduleSummary(value,total){
+ try{const schedule=normalizePaymentSchedule(value),scheduled=schedule.reduce((sum,x)=>sum+x.amount_cents,0),expected=typeof total==='number'&&Number.isFinite(total)&&total>=0&&Number.isSafeInteger(Math.round(total*100))?Math.round(total*100):null;
+ return {schedule,scheduled,expected,difference:expected===null?null:expected-scheduled,ok:schedule.length>0&&expected!==null&&expected>0&&scheduled===expected};
+ }catch(e){return {schedule:[],scheduled:0,expected:null,difference:null,ok:false,error:e.message};}
+}
+const profileFor=(profile={})=>({...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,String(profile?.[k]??'')])),...(Object.keys(docFieldValues(profile?.docsales_fields)).length?{docsales_fields:docFieldValues(profile.docsales_fields)}:{}),...(profile?.payment_schedule!==undefined?{payment_schedule:normalizePaymentSchedule(profile.payment_schedule)}:{})});
 function contractRows(r,v){if(!v)return [];const p=r.contract_profile||{},data=[];const per=(price,rate)=>Math.round((Math.round(price*100)*(10000+Math.round(rate*100)))/10000)/100;
  for(const [k,label] of [['adults','Adulto'],['children','Infantil'],['extra_adults','Adulto excedente'],['extra_children','Infantil excedente']]){const a=v.financial[k];if(a.qty)data.push({label:(r.package||'Pacote a definir')+' - '+label+(k.includes('children')&&p.child_age?' ('+p.child_age+')':'')+' - por pessoa',qty:a.qty,price:a.price,rate:a.rate,unitTotal:per(a.price,a.rate),total:v.lines[k].total});}
  v.financial.extras.forEach((x,i)=>data.push({label:x.description+' - por '+x.unit,qty:x.qty,price:x.price,rate:x.service?13:0,unitTotal:per(x.price,x.service?13:0),total:v.extraLines[i].total}));return data;
@@ -207,7 +221,7 @@ function officialPreparationChecks(catalog,r,v){
   ['payment','Condições e meio de pagamento',present(p.payment_method)&&(officialPaymentOptions(catalog,'payment_conditions').length?!!officialPaymentCondition(catalog,p):present(p.payment_terms))]
  ].map(([key,label,ok])=>({key,label,ok:!!ok}));
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -430,7 +444,25 @@ function renderDocFieldIntake(host,r,fields,catalogPromise){
  return {read};
 }
 
-function renderProfileFields(f,form,r){
+function renderPaymentSchedule(host,profile,getTotal){
+ const section=el('section',undefined,'wide profile-section'),list=el('div'),summary=el('p',undefined,'small');summary.setAttribute('role','status');summary.setAttribute('aria-live','polite');
+ section.append(el('h3','Cronograma financeiro'),el('p','Registre cada pagamento combinado. Este cronograma é interno até a integração oficial de parcelas ser confirmada.','small muted'),list,summary);
+ const rows=[];
+ const read=()=>normalizePaymentSchedule(rows.map(x=>({type:x.type.value,due_date:x.date.value,amount_cents:Math.round(parseFinanceNumber(x.amount.value)*100)})));
+ function update(){try{const v=paymentScheduleSummary(read(),getTotal());summary.textContent=v.schedule.length===0?'Nenhum pagamento programado.':v.expected===null?'Programado: '+money(v.scheduled/100)+' · orçamento ainda não validado.':'Programado: '+money(v.scheduled/100)+' · '+(v.ok?'Conciliado com o orçamento':v.difference>0?'Falta programar '+money(v.difference/100):'Excede o orçamento em '+money(-v.difference/100));}catch(e){summary.textContent=e.message;}}
+ function add(item={}){
+  if(rows.length>=24){summary.textContent='Limite de 24 pagamentos.';return;}
+  const row=el('div',undefined,'form-grid'),type=el('select'),date=el('input'),amount=el('input');date.type='date';amount.type='text';amount.inputMode='decimal';amount.placeholder='0,00';
+  for(const [key,label] of [['sinal','Sinal'],['parcela','Parcela'],['saldo','Saldo'],['integral','Integral']]){const o=el('option',label);o.value=key;type.append(o);}type.value=item.type||'parcela';date.value=item.due_date||'';amount.value=item.amount_cents?(item.amount_cents/100).toFixed(2).replace('.',','):'';
+  const controls={row,type,date,amount};rows.push(controls);
+  for(const [label,input] of [['Tipo',type],['Vencimento',date],['Valor (R$)',amount]]){const l=el('label',label);l.append(input);row.append(l);input.addEventListener('input',update);input.addEventListener('change',update);}
+  row.append(button('Remover pagamento',()=>{rows.splice(rows.indexOf(controls),1);row.remove();update();}));list.append(row);update();
+ }
+ section.append(button('Adicionar pagamento',()=>add()),button('Atualizar conciliação',update));host.append(section);
+ for(const item of normalizePaymentSchedule(profile.payment_schedule))add(item);
+ update();return {read,update};
+}
+function renderProfileFields(f,form,r,getTotal){
  const p=profileFor(r.contract_profile),fields={},sec=el('details',undefined,'wide profile-section');sec.append(el('summary','Dados complementares e cardápio operacional'));const g=el('div',undefined,'form-grid'),pay=el('details',undefined,'wide profile-section'),payGrid=el('div',undefined,'form-grid');pay.open=true;pay.append(el('summary','Forma e condição de pagamento'),el('p','Informe meio de pagamento, sinal, saldo, parcelas e vencimentos negociados. Não há forma ou condição presumida.','small muted'),payGrid);
  for(const [k,label] of PROFILE_FIELDS){const l=el('label',k==='payment_terms'?'Detalhes negociados (sinal, saldo, parcelas e vencimentos)':label),v=el(k.startsWith('menu_')||['billing_address','layout','payment_terms'].includes(k)?'textarea':'input');v.name='profile_'+k;v.maxLength=k==='document_identifier'?32:k==='event_end'?5:k==='signer_name'?160:1500;if(k==='event_end')v.type='time';v.value=p[k];fields[k]=v;l.append(v);(['payment_method','payment_terms'].includes(k)?payGrid:g).append(l);}
  const msg=el('p','Selecione o pacote e confira o cardápio contratado. Os demais pacotes precisam ser detalhados.','small');
@@ -443,6 +475,7 @@ function renderProfileFields(f,form,r){
  function currentProfile(){return {...Object.fromEntries(PROFILE_FIELDS.map(([k])=>[k,fields[k].value])),docsales_fields:official.read()};}
  if(!r.contract_profile&&MENU_PRESETS[select.value])apply();
  const official=renderDocFieldIntake(f,r,fields,catalogPromise);
+ const schedule=renderPaymentSchedule(pay,p,getTotal);form.addEventListener('input',schedule.update);
  catalogPromise.then(res=>{
   const c=res?.[0]?.catalog,methods=officialPaymentOptions(c,'payment_methods');conditionChoices=officialPaymentOptions(c,'payment_conditions');
   if(methods.length){const picker=el('select');const placeholder=el('option','Selecionar meio registrado');placeholder.value='';picker.append(placeholder);for(const name of methods){const o=el('option',name);o.value=name;picker.append(o);}picker.value=methods.includes(fields.payment_method.value)?fields.payment_method.value:'';picker.addEventListener('change',()=>{if(methods.includes(picker.value))fields.payment_method.value=picker.value;});fields.payment_method.parentElement.append(picker);fields.payment_method.addEventListener('input',()=>{picker.value=methods.includes(fields.payment_method.value)?fields.payment_method.value:'';});}
@@ -457,7 +490,7 @@ function renderProfileFields(f,form,r){
    l.append(picker);payGrid.prepend(l);
   }else if(methods.length)paymentNote.textContent=methods.length+' meios ativos. Condições oficiais indisponíveis; confira na minuta.';
  }).catch(()=>{});
- return {read:()=>{let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);return profileFor(profile);}};
+ return {read:()=>{let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);const items=schedule.read();if(items.length)profile.payment_schedule=items;return profileFor(profile);}};
 }
 function renderDocSalesPreparation(host,r,v,error){
  host.replaceChildren();
@@ -468,6 +501,7 @@ function renderDocSalesPreparation(host,r,v,error){
   const f=el('div');f.append(el('span',label,'small muted'),el('strong',value||'A definir'));facts.append(f);
  }
  panel.append(facts);
+ const payment=paymentScheduleSummary(r.contract_profile?.payment_schedule,v?.total);const paymentPanel=el('section',undefined,'panel');paymentPanel.append(el('h4','Cronograma de pagamentos'),el('p',payment.error||(!payment.schedule.length?'Nenhum pagamento programado.':payment.ok?'Pagamentos conciliados com o orçamento.':payment.difference===null?'Orçamento indisponível para conciliação.':payment.difference>0?'Falta programar '+money(payment.difference/100):'Excede o orçamento em '+money(-payment.difference/100)),'notice'));if(payment.schedule.length){const list=el('div');for(const item of payment.schedule)list.append(el('p',item.type+' · '+dateLabel(item.due_date)+' · '+money(item.amount_cents/100),'small'));paymentPanel.append(list);}panel.append(paymentPanel);
  if(error)panel.append(el('p',error,'small'));
  if(canLink&&r.scope==='recreio'){
   const catalog=el('div',undefined,'panel'),out=el('div');
@@ -483,7 +517,7 @@ function renderDocSalesPreparation(host,r,v,error){
     const service=officialCatalogMatch(data,r);
     out.append(el('h4','Serviço correspondente ao pacote e à data'),el('p',service?service.name+' · ID '+service.id:'Sem produto correspondente confirmado. O pacote atual permanece preservado.','notice'));
     if(service&&Number.isFinite(service.price))out.append(el('p','Preço de referência do catálogo: '+money(service.price)+' (não altera o orçamento).','small'));
-    const checks=[...officialPreparationChecks(data,r,v),...docFieldChecks(data,r.contract_profile?.docsales_fields),{label:'Preço de referência informado no catálogo',ok:catalogPrice(service)!==null},{label:'Forma de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_methods').includes(r.contract_profile?.payment_method)},{label:'Condição de pagamento correspondente ao catálogo oficial',ok:!!officialPaymentCondition(data,r.contract_profile)}],complete=checks.filter(q=>q.ok).length;
+    const checks=[...officialPreparationChecks(data,r,v),{label:'Cronograma financeiro conciliado com o orçamento',ok:payment.ok},...docFieldChecks(data,r.contract_profile?.docsales_fields),{label:'Preço de referência informado no catálogo',ok:catalogPrice(service)!==null},{label:'Forma de pagamento correspondente ao catálogo oficial',ok:officialPaymentOptions(data,'payment_methods').includes(r.contract_profile?.payment_method)},{label:'Condição de pagamento correspondente ao catálogo oficial',ok:!!officialPaymentCondition(data,r.contract_profile)}],complete=checks.filter(q=>q.ok).length;
     const review=el('details',undefined,'card');review.append(el('summary','Conferência do cadastro · '+complete+'/'+checks.length+' itens informados'));
     if(complete<checks.length){review.open=true;for(const check of checks.filter(q=>!q.ok))review.append(el('p','A conferir: '+check.label,'small'));}
     if(complete===checks.length)review.append(el('p','Cadastro preenchido. A geração oficial ainda depende da confirmação da API.','small'));
@@ -510,7 +544,7 @@ function renderDocSalesPreparation(host,r,v,error){
  for(const label of ['Visualizar contrato oficial','Gerar / enviar contrato']){const b=button(label,()=>{},'primary');b.disabled=true;actions.append(b);}
  panel.append(actions,el('p','Geração por modelo ainda não confirmada na API DocGen. O endpoint e-sign exige um PDF pronto e pode enviar notificações; ele não será usado como substituto. Documentos já vinculados podem ser consultados abaixo.','small'));host.append(panel);
 }
-async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='calendario';$('detail').classList.toggle('event-budget-dialog',r.kind==='funil');$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');let budget=null;const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){if(r.kind==='funil'&&['guests','amount'].includes(key))continue;const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=el('input');x.type='hidden';x.name='scope';x.value='recreio';f.prepend(x);}let profile=null;if(r.kind==='funil'){profile=renderProfileFields(f,form,r);}form.append(f);if(r.kind==='funil') {form.classList.add('event-edit-form');budget=renderBudget(form,r);}
+async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='calendario';$('detail').classList.toggle('event-budget-dialog',r.kind==='funil');$('detail-title').textContent=existing?(r.name||'Registro'):'Novo registro';const c=$('detail-content');c.replaceChildren(el('p',scopeLabel(r.scope)+' · '+r.kind+' · '+(r.legacy_status||'Novo registro')));renderUnitClassification(c,r);const form=el('form');let budget=null;const f=el('div',undefined,'form-grid');for(const [label,key,opts] of [['Nome','name'],['Telefone','phone'],['E-mail','email'],['Data','event_date'],['Horário','event_time'],['Salão','room',ROOMS],['Turno','shift',['','Almoço','Jantar','Ambos']],['Tipo','event_type'],['Pacote','package',(root.EVENTOS_PACOTES||[]).map(x=>x.nome)],['Convidados','guests'],['Valor','amount'],['Etapa','stage',r.kind==='funil'?[...STAGES,...RECOVERY]:undefined],['Observações','notes']]){if(r.kind==='funil'&&['guests','amount'].includes(key))continue;const x=input(label,key,r[key],opts);if(!editable)x.lastChild.disabled=true;if(key==='notes')x.classList.add('wide');f.append(x);}if(!existing){const x=el('input');x.type='hidden';x.name='scope';x.value='recreio';f.prepend(x);}let profile=null;if(r.kind==='funil'){profile=renderProfileFields(f,form,r,()=>{try{return budget?.preview()?.total??null;}catch{return null;}});}form.append(f);if(r.kind==='funil') {form.classList.add('event-edit-form');budget=renderBudget(form,r);}
  if(r.kind==='funil'){
  const out=el('div');out.setAttribute('role','status');out.setAttribute('aria-live','polite');
  const check=()=>{const data=Object.fromEntries(new FormData(form));availabilityOutput(out,roomAvailability(rows,{...data,id:r.id,scope:existing?r.scope:data.scope}));};
@@ -520,7 +554,7 @@ async function detail(r,initialTab=0){const existing=!!r.id,editable=r.kind!=='c
  const bar=el('nav',undefined,'edit-tabs');bar.setAttribute('aria-label','Cadastro do evento');
  const total=el('div',r.amount==null?'Orçamento a definir':'Valor salvo: '+money(r.amount),'event-saved-total');function showEstimate(){const v=form.querySelector('.budget-grand strong');if(v&&v.textContent!=='—')total.textContent='Orçamento em tela: '+v.textContent;}form.addEventListener('input',showEstimate);form.addEventListener('click',()=>queueMicrotask(showEstimate));
  c.insertBefore(bar,form);c.insertBefore(total,form);c.append(contract,operational);
- const live=el('div');contract.append(live);function updateLive(){const d=Object.fromEntries(new FormData(form));const v={...r,...patchFor(d),scope:r.scope||'recreio',contract_profile:profile.read()};let fin=null,error='';try{fin=budget.preview();}catch(e){error=e.message;}renderDocSalesPreparation(live,v,fin,error);}
+ const live=el('div');contract.append(live);function updateLive(){const d=Object.fromEntries(new FormData(form));let v={...r,...patchFor(d),scope:r.scope||'recreio'};let fin=null,error='';try{v.contract_profile=profile.read();fin=budget.preview();}catch(e){error=e.message;}renderDocSalesPreparation(live,v,fin,error);}
  const buttons=['Dados do evento','Orçamento','Contrato','Planejamento operacional'].map((label,i)=>button(label,()=>switchTab(i)));
  buttons.forEach(x=>bar.append(x));
  function switchTab(i){sections.forEach((v,j)=>{if(v)v.hidden=j!==i;});form.hidden=i>1;if(avail)avail.hidden=i!==0;if(i===2)updateLive();buttons.forEach((x,j)=>{x.classList.toggle('active',i===j);x.setAttribute('aria-pressed',String(i===j));});}
