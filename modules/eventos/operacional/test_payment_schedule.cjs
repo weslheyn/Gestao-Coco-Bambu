@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const {normalizePaymentSchedule,paymentScheduleSummary,profileFor,officialMappedFields}=require('./app.js');
+const p=[{type:'sinal',due_date:'2027-01-02',amount_cents:12501},{type:'saldo',due_date:'2027-01-09',amount_cents:37499}];
+assert.deepEqual(normalizePaymentSchedule(p),p);
+assert.equal(paymentScheduleSummary(p,500).ok,true);
+assert.equal(paymentScheduleSummary(p,500.01).difference,1);
+assert.equal(paymentScheduleSummary(p,499.99).difference,-1);
+assert.equal(paymentScheduleSummary(p,null).ok,false);
+assert.equal(paymentScheduleSummary(undefined,500).ok,false);
+assert.equal(paymentScheduleSummary([],0).ok,false);
+for(const x of [null,{},Array(25).fill(p[0]),[{...p[0],due_date:'2027-02-30'}],[{...p[0],amount_cents:0}],[{...p[0],amount_cents:1.2}],[{...p[0],amount_cents:-1}],[{...p[0],type:'unknown'}]])assert.throws(()=>normalizePaymentSchedule(x));
+assert.deepEqual(profileFor({payment_schedule:p}).payment_schedule,p);
+assert.equal(Object.hasOwn(profileFor({}),'payment_schedule'),false);
+assert.equal(Object.hasOwn(officialMappedFields({contract_profile:{payment_schedule:p}},null),'payment_schedule'),false);
+console.log('PASS: conciliação centavo a centavo, datas válidas, limite 24, valores positivos, preservação do perfil e nenhum payload externo.');
