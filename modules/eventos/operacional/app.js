@@ -124,6 +124,18 @@ const DOC_FIELD_GROUPS=[
 const DOC_FIELD_KEYS=DOC_FIELD_GROUPS.flatMap(x=>x[1]);
 const MENU_DOC_MAP={menu_starters:['entradas'],menu_mains:['camarao','peixes','carne_frango','carne','frango','lagosta','massas','arroz','saladas','buffet','buffet_infantil','coquetel','ilha_gourmet'],menu_desserts:['sobremesa'],menu_drinks:['bebidas'],menu_coffee:['coffee_break'],menu_equipment:['audio_visual'],menu_playroom:['brinquedoteca']};
 const MENU_DOC_KEYS=[...new Set(Object.values(MENU_DOC_MAP).flat())];
+function menuSummaryFor(target,values){
+ return (MENU_DOC_MAP[target]||[]).map(k=>String(values?.[k]||'')).filter(v=>v.trim()).join('\n');
+}
+// A manual operational description may contain portions, timing or instructions not present
+// in DocSales. Only overwrite an empty summary or one that exactly follows the old selections.
+function menuSummaryChange(current,before,after){
+ current=String(current||'');before=String(before||'');after=String(after||'');
+ if(before===after||current===after)return {action:'unchanged',value:current};
+ if(after.length>1500)return {action:'review',value:current};
+ if(!current.trim()||current.trim()===before.trim())return {action:'sync',value:after};
+ return {action:'review',value:current};
+}
 // Explicit item correspondence for the two existing reference menus, not official package defaults.
 // The provider snapshot contains domains, not package-to-item assignments. Never select every option.
 const MENU_REFERENCE_CHOICES={
@@ -288,7 +300,7 @@ function connectionStatus(result){
  if(!counts.length)return {ok:false,message:'DocSales respondeu, mas nenhuma categoria foi reconhecida.',counts:[]};
  return {ok:true,message:'Consulta de leitura autenticada confirmada. Nenhum contrato foi criado ou enviado.',counts};
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus,referenceMenuSelections,menuSignature,referenceMenuTransition,latestMenuRevision,effectivePackageMenu,menuOfficialValues};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={STAGES,RECOVERY,TABS,filterRows,calc,csvCell,patchFor,safeDraft,isDemoConfig,otpRequestBody,isAuthOrigin,dateLabel,roomAvailability,roomParts,shiftParts,validDate,detailedFinancial,contractRows,profileFor,MENU_PRESETS,canRequestLink,contractLinkPayload,modelIntent,mayPrepare,preparationPayload,draftChecklist,parseFinanceNumber,financialValues,calendarEvents,initialCalendarMonth,officialCatalogMatch,officialMappedFields,officialPreparationChecks,docFieldValues,docFieldChecks,catalogPrice,catalogCoverage,officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,normalizePaymentSchedule,paymentScheduleSummary,officialDomainMatch,officialRoomMatch,officialDomainCoverage,connectionStatus,referenceMenuSelections,menuSignature,referenceMenuTransition,latestMenuRevision,effectivePackageMenu,menuOfficialValues,menuSummaryFor,menuSummaryChange};return;}
 const $=id=>document.getElementById(id), config=root.EP_CONFIG;
 let calendarMonth='',calendarDay='',calendarShowList=false,calendarAvailability=false;
 let token='', rows=[], serviceOrders=[], legacyFinancials=[], links=[], contracts=[], drafts=[], linkRequests=[], canLink=false, tab='Dashboard', requestEpoch=0, expiry=0, scopes=[];
@@ -380,6 +392,7 @@ function renderPackageMenuCenter(box){
    activate.disabled=true;verify.addEventListener('change',()=>{activate.disabled=!verify.checked;});
    async function save(state){
     if(state==='active'&&!verify.checked)return;
+    if(official.hasPending()){feedback.textContent='Resolva as divergências de cardápio antes de salvar a revisão.';return;}
     const revision=(latest?.revision||0)+1,menu=Object.fromEntries(MENU_KEYS.map(([key])=>[key,fields[key].value]));
     if(state==='active'&&!['menu_starters','menu_mains','menu_desserts','menu_drinks','menu_coffee'].some(k=>menu[k].trim())){feedback.textContent='Informe alimentos ou bebidas antes de ativar.';return;}
     saveDraft.disabled=true;activate.disabled=true;verify.disabled=true;
@@ -534,12 +547,24 @@ function renderBudget(form,r,onUpdate=()=>{}){
 
 
 function renderDocFieldIntake(host,r,fields,catalogPromise,menuOnly=false){
- const values=docFieldValues(r.contract_profile?.docsales_fields),syncs={};let data=null,queuedMenu=null;
- const replaceMenu=(pack,explicit=null)=>{queuedMenu={pack,explicit};for(const key of MENU_DOC_KEYS)delete values[key];if(explicit!==null)Object.assign(values,menuOfficialValues(explicit));else if(data)Object.assign(values,referenceMenuSelections(data,pack));for(const key of MENU_DOC_KEYS)syncs[key]?.();};
+ const values=docFieldValues(r.contract_profile?.docsales_fields),syncs={},conflicts=new Set();let data=null,queuedMenu=null;
+ const conflictNote=el('p','','notice'),keepDescriptions=button('Manter descrições operacionais personalizadas',()=>{conflicts.clear();showConflicts();});
+ function showConflicts(){conflictNote.hidden=!conflicts.size;keepDescriptions.hidden=!conflicts.size;conflictNote.textContent=conflicts.size?'Seleções alteradas em '+[...conflicts].map(k=>MENU_KEYS.find(([key])=>key===k)?.[1]||k).join(', ')+'. Confirme se deseja atualizar ou manter as descrições da O.S. e da prévia interna.':'';}
+ function syncMenuChange(key,before){
+  const target=Object.keys(MENU_DOC_MAP).find(k=>MENU_DOC_MAP[k].includes(key));
+  if(!target||!fields[target])return;
+  const next=menuSummaryChange(fields[target].value,before,menuSummaryFor(target,values));
+  if(next.action==='sync'){fields[target].value=next.value;conflicts.delete(target);}
+  if(next.action==='review')conflicts.add(target);
+  if(fields[target].value===menuSummaryFor(target,values))conflicts.delete(target);
+  showConflicts();
+ }
+ function menuBefore(key){const target=Object.keys(MENU_DOC_MAP).find(k=>MENU_DOC_MAP[k].includes(key));return target?menuSummaryFor(target,values):'';}
+ const replaceMenu=(pack,explicit=null)=>{queuedMenu={pack,explicit};conflicts.clear();showConflicts();for(const key of MENU_DOC_KEYS)delete values[key];if(explicit!==null)Object.assign(values,menuOfficialValues(explicit));else if(data)Object.assign(values,referenceMenuSelections(data,pack));for(const key of MENU_DOC_KEYS)syncs[key]?.();};
  const sec=el('details',undefined,'wide profile-section');sec.append(el('summary',menuOnly?'Seleções oficiais de alimentos, bebidas e estrutura':'Campos oficiais do DocSales · cardápio, serviço e pagamento'));
  const message=el('p','Consultando catálogo autorizado…','small');sec.append(message);host.append(sec);
- const read=()=>({...values});
- if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read,replaceMenu};}
+ const read=()=>({...values});const hasPending=()=>conflicts.size>0;showConflicts();
+ if(!canLink||r.scope!=='recreio'){message.textContent='Catálogo disponível à gerência da operação Recreio.';return {read,replaceMenu,hasPending};}
  catalogPromise.then(result=>{
   data=result?.[0]?.catalog;
   if(!Array.isArray(data?.fields)){message.textContent='Catálogo indisponível. Os dados salvos foram preservados.';return;}
@@ -562,28 +587,29 @@ function renderDocFieldIntake(host,r,fields,catalogPromise,menuOnly=false){
      const update=()=>{values[key]=[...selected].join('\n');summary.textContent=label+' ('+selected.size+')';};
      for(const opt of [...new Set([...options,...selected])]){
       const row=el('label',undefined,'extra-check'),c=el('input');c.type='checkbox';c.checked=selected.has(opt);checks.push([opt,c]);row.append(c,el('span',opt+(options.includes(opt)?'':' · não consta no catálogo atual')));
-      c.addEventListener('change',()=>{if(c.checked){selected.add(opt);if([...selected].join('\n').length>1500){selected.delete(opt);c.checked=false;message.textContent='Limite de 1500 caracteres por categoria. Revise a seleção.';return;}}else selected.delete(opt);update();});list.append(row);
+      c.addEventListener('change',()=>{const before=menuBefore(key);if(c.checked){selected.add(opt);if([...selected].join('\n').length>1500){selected.delete(opt);c.checked=false;message.textContent='Limite de 1500 caracteres por categoria. Revise a seleção.';return;}}else selected.delete(opt);update();syncMenuChange(key,before);});list.append(row);
      }
      syncs[key]=()=>{selected.clear();for(const val of String(values[key]||'').split('\n').filter(Boolean))selected.add(val);for(const [opt,checkbox] of checks)checkbox.checked=selected.has(opt);update();};outer.append(list);update();grid.append(outer);
     }else{
      const l=el('label',label),input=el(options.length?'select':'input');
      if(options.length){const first=el('option','Selecione');first.value='';input.append(first);for(const opt of [...new Set([...options,...(prior?[prior]:[])])]){const o=el('option',opt+(options.includes(opt)?'':' · não consta no catálogo atual'));o.value=opt;input.append(o);}}
      else{input.type=key.startsWith('horario_')?'time':key.startsWith('data_')?'date':'text';input.maxLength=1500;}
-     input.value=prior;syncs[key]=()=>{input.value=values[key]||'';};input.addEventListener('input',()=>{values[key]=input.value;});input.addEventListener('change',()=>{values[key]=input.value;});l.append(input);grid.append(l);
+     input.value=prior;syncs[key]=()=>{input.value=values[key]||'';};const updateValue=()=>{const before=menuBefore(key);values[key]=input.value;syncMenuChange(key,before);};input.addEventListener('input',updateValue);input.addEventListener('change',updateValue);l.append(input);grid.append(l);
     }
    }
    group.append(grid);sec.append(group);
   }
   const copy=button('Atualizar cardápio operacional com seleções',()=>{
-   const mapping=MENU_DOC_MAP;
-   const combined=Object.fromEntries(Object.entries(mapping).map(([target,keys])=>[target,keys.filter(k=>values[k]).map(k=>values[k]).join('\n')]));
+   const targets=conflicts.size?[...conflicts]:Object.keys(MENU_DOC_MAP).filter(k=>menuSummaryFor(k,values));
+   const combined=Object.fromEntries(targets.map(target=>[target,menuSummaryFor(target,values)]));
    if(Object.values(combined).some(v=>v.length>1500)){message.textContent='Algumas seleções excedem o limite do resumo de O.S.; revise antes de copiar.';return;}
-   for(const [target,value] of Object.entries(combined))if(value)fields[target].value=value;
-   message.textContent='Cardápio operacional atualizado com as seleções preenchidas. Confira e salve o evento.';
+   for(const [target,value] of Object.entries(combined))fields[target].value=value;
+   conflicts.clear();showConflicts();
+   message.textContent='Cardápio operacional atualizado com as seleções. Confira e salve o evento.';
   });
-  sec.append(copy);
+  sec.append(conflictNote,copy,keepDescriptions);
  }).catch(()=>{message.textContent='Não foi possível consultar o catálogo. Os dados salvos foram preservados.';});
- return {read,replaceMenu};
+ return {read,replaceMenu,hasPending};
 }
 
 function renderPaymentSchedule(host,profile,getTotal){
@@ -655,7 +681,7 @@ function renderProfileFields(f,form,r,getTotal,menuRevisions){
    l.append(picker);payGrid.prepend(l);
   }else if(methods.length)paymentNote.textContent=methods.length+' meios ativos. Condições oficiais indisponíveis; confira na minuta.';
  }).catch(()=>{});
- return {refreshSchedule:schedule.update,read:()=>{if(pending)throw Error('Confirme o cardápio após mudar o pacote antes de salvar.');let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);const items=schedule.read();if(items.length)profile.payment_schedule=items;return profileFor(profile);}};
+ return {refreshSchedule:schedule.update,read:()=>{if(pending)throw Error('Confirme o cardápio após mudar o pacote antes de salvar.');if(official.hasPending())throw Error('Resolva as divergências entre as seleções DocSales e o cardápio operacional antes de salvar.');let profile=currentProfile();if(conditionChanged||(conditionChoice&&officialPaymentCondition({payment_conditions:conditionChoices},profile)===conditionChoice))profile=applyPaymentCondition(profile,conditionChoice,conditionChoices);const items=schedule.read();if(items.length)profile.payment_schedule=items;return profileFor(profile);}};
 }
 function renderDocSalesPreparation(host,r,v,error){
  host.replaceChildren();
