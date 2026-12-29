@@ -1,0 +1,22 @@
+// Synthetic fixtures only. No provider documents or commercial account data.
+const assert=require('node:assert/strict');
+const {officialPaymentOptions,officialPaymentCondition,applyPaymentCondition,officialMappedFields,docFieldChecks}=require('./app.js');
+const a='Opção A fictícia',b='Opção B fictícia',catalog={payment_conditions:[a,b],payment_methods:['Meio fictício'],fields:[{variable:'faturado_ou_antecipado',field_type:'lov',options:[a,b]}]};
+assert.equal(officialPaymentOptions(catalog,'payment_conditions').length,2);
+assert.equal(officialPaymentCondition(catalog,{payment_terms:a}),a);
+assert.equal(officialPaymentCondition(catalog,{payment_terms:b,docsales_fields:{faturado_ou_antecipado:a}}),null);
+assert.equal(officialPaymentCondition(catalog,{payment_terms:'Detalhe negociado',docsales_fields:{faturado_ou_antecipado:a}}),a);
+assert.equal(officialPaymentCondition(catalog,{payment_terms:a,docsales_fields:{faturado_ou_antecipado:'Desconhecida'}}),null);
+assert.equal(officialPaymentCondition({}, {payment_terms:a}),null);
+const original={payment_terms:'Sinal e saldo fictícios',docsales_fields:{faturado_ou_antecipado:a,observacoes_sobre_o_pagamento:'Observação fictícia'}};
+const changed=applyPaymentCondition(original,b,[a,b]);
+assert.equal(changed.payment_terms,original.payment_terms);
+assert.equal(changed.docsales_fields.faturado_ou_antecipado,b);
+assert.equal(changed.docsales_fields.observacoes_sobre_o_pagamento,original.docsales_fields.observacoes_sobre_o_pagamento);
+assert.equal(officialMappedFields({contract_profile:changed},null).faturado_ou_antecipado,b);
+assert.equal(docFieldChecks(catalog,changed.docsales_fields).find(x=>x.key==='faturado_ou_antecipado').ok,true);
+assert.equal(applyPaymentCondition({payment_terms:a},b,[a,b]).payment_terms,b);
+assert.equal(applyPaymentCondition({},b,[a,b]).payment_terms,b);
+assert.equal(applyPaymentCondition(original,'Desconhecida',[a,b]),original);
+assert.equal(original.docsales_fields.faturado_ou_antecipado,a);
+console.log('PASS: condição única, conflito detectado, detalhes e observações preservados, mapeamento e ausência de opções protegidos.');
