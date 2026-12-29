@@ -67,7 +67,12 @@ export function makeCatalogHandler({apiKey,providerToken,allowedOrigins=[],fetch
    if(response.status===404){await response.body?.cancel();return json(200,{state:'endpoint_unavailable'});}
    if(response.status===429){await response.body?.cancel();return json(200,{state:'rate_limited'});}
    if(!response.ok){await response.body?.cancel();return json(200,{state:'unavailable'});}
-   try{return json(200,{state:'catalog_read',...summarizeCatalog(await jsonLimited(response))});}
+   try{
+    const result=summarizeCatalog(await jsonLimited(response));
+    const categories=Object.fromEntries(Object.entries(result.categories).map(([key,value])=>[key,{recognized:value.recognized,count:value.count}]));
+    if(!Object.values(categories).some(c=>c.recognized))return json(200,{state:'schema_unrecognized'});
+    return json(200,{state:'catalog_read',categories,requiresMapping:true});
+   }
    catch{return json(200,{state:'schema_unrecognized'});}
   }catch{return json(502,{error:'Não foi possível verificar o catálogo com segurança.'});}
  };
