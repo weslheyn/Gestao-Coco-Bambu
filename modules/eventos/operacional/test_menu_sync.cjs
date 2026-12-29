@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const {menuSummaryFor,menuSummaryChange}=require('./app.js');
+const before={camarao:'Prato A',peixes:'Prato B',bebidas:'Água'};
+const after={...before,peixes:'',carne:'Prato C'};
+assert.equal(menuSummaryFor('menu_mains',before),'Prato A\nPrato B');
+assert.equal(menuSummaryFor('menu_mains',after),'Prato A\nPrato C');
+assert.equal(menuSummaryFor('menu_drinks',after),'Água');
+assert.deepEqual(menuSummaryChange('', '', 'Água'),{action:'sync',value:'Água'});
+assert.deepEqual(menuSummaryChange('Água','Água','Água\nSuco'),{action:'sync',value:'Água\nSuco'});
+assert.deepEqual(menuSummaryChange('Água','Água',''),{action:'sync',value:''});
+assert.deepEqual(menuSummaryChange('1 água por pessoa','Água','Suco'),{action:'review',value:'1 água por pessoa'});
+assert.deepEqual(menuSummaryChange('1 água por pessoa','Água',''),{action:'review',value:'1 água por pessoa'});
+assert.deepEqual(menuSummaryChange('Água','Água','Água'),{action:'unchanged',value:'Água'});
+assert.deepEqual(menuSummaryChange('','', 'x'.repeat(1501)),{action:'review',value:''});
+assert.deepEqual(menuSummaryChange('Suco','Água','Suco'),{action:'unchanged',value:'Suco'});
+console.log('PASS: inclusões, remoções, grupos de pratos, descrições personalizadas, limite e idempotência.');
